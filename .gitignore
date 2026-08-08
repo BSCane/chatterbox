@@ -46,3 +46,10 @@ checkpoints/
 
 # Ignore generated sample .wav files
 **/*.wav
+
+# Virtual environment
+venv/
+.pkuseg/
+
+# Install log
+install.log

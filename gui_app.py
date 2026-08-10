@@ -315,14 +315,45 @@ class TTSApp:
     def _on_device_switch(self, event):
         """Handle device dropdown selection."""
         new_device = self.current_device.get()
+
+        # Determine the actual current device
+        try:
+            import torch
+            current_actual = "cuda" if torch.cuda.is_available() else "cpu"
+        except ImportError:
+            current_actual = "cpu"
+
+        # No change
+        if new_device == current_actual and self.model is not None:
+            return
+
+        # GPU requested but not available
         if new_device == "cuda":
             if not is_torch_cuda_available():
                 messagebox.showinfo("GPU Unavailable",
                                    "CUDA is not available. Please run Auto Configure first.")
                 self.current_device.set("cpu")
                 return
+
+        # Model loading in progress — block
+        if self.is_loading:
+            messagebox.showwarning("Busy", "Model is currently loading. Please wait.")
+            self.current_device.set(current_actual)
+            return
+
+        # Ask for confirmation
+        ok = messagebox.askyesno(
+            "Switch Device",
+            f"Switch device to {new_device}?\n\n"
+            f"This will reload the model (~2-5 min on CPU, ~1 min on GPU)."
+        )
+        if not ok:
+            self.current_device.set(current_actual)
+            return
+
         # Reload model on new device
         self.model = None
+        self._append_history("System", f"Switching device to {new_device}...\n")
         self._load_model()
 
     # ---- TTS Synthesis ----

@@ -40,20 +40,28 @@ def get_torch_version() -> str | None:
 
 
 def is_chatterbox_installed() -> bool:
-    """Return True if chatterbox can be imported."""
+    """Return True if chatterbox package metadata exists.
+
+    Uses importlib.metadata to avoid triggering the heavy model imports
+    in chatterbox/__init__.py. Does NOT import torch or chatterbox models.
+    """
     try:
-        from chatterbox.mtl_tts import ChatterboxMultilingualTTS  # noqa: F401
+        from importlib.metadata import version
+        version("chatterbox-tts")
         return True
-    except ImportError:
+    except Exception:
         return False
 
 
 def get_chatterbox_version() -> str | None:
-    """Return chatterbox version, or None if not installed."""
+    """Return chatterbox version, or None if not installed.
+
+    Uses importlib.metadata to avoid triggering heavy imports.
+    """
     try:
-        from chatterbox import __version__
-        return __version__
-    except ImportError:
+        from importlib.metadata import version
+        return version("chatterbox-tts")
+    except Exception:
         return None
 
 

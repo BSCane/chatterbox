@@ -16,6 +16,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from logger_config import get_logger
+
+log = get_logger("env_config")
+
 # ---- Mirror sources ----
 # NOTE: CUDA torch wheels are NOT on PyPI or its mirrors — they are only on
 # download.pytorch.org/whl/cu{ver}. That index is used as --index-url,

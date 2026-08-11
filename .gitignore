@@ -56,3 +56,6 @@ install.log
 
 # TTS audio output
 temp_audio/
+
+# App log
+app.log*

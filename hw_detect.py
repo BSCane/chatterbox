@@ -16,6 +16,9 @@ from app_utils import (
     get_torch_version,
     is_torch_installed,
 )
+from logger_config import get_logger
+
+log = get_logger("hw_detect")
 
 # ---- CUDA version mapping ----
 
@@ -64,18 +67,22 @@ def detect_hardware() -> dict:
             )
             cuda_match = re.search(r"CUDA Version:\s*([\d.]+)", r2.stdout)
             info["cuda_driver_ver"] = cuda_match.group(1) if cuda_match else "Unknown"
+            log.debug("nvidia-smi: gpu=%s driver=%s cuda=%s",
+                     info["gpu_name"], info["driver_ver"], info["cuda_driver_ver"])
         else:
+            log.debug("nvidia-smi returned empty — no GPU detected")
             info["gpu_name"] = "N/A"
             info["driver_ver"] = "N/A"
             info["gpu_memory"] = "N/A"
             info["cuda_driver_ver"] = "N/A"
     except FileNotFoundError:
+        log.debug("nvidia-smi not found in PATH")
         info["gpu_name"] = "nvidia-smi not found"
         info["driver_ver"] = "N/A"
         info["gpu_memory"] = "N/A"
         info["cuda_driver_ver"] = "N/A"
     except Exception as e:
-        info["gpu_name"] = f"Error: {e}"
+        log.warning("nvidia-smi failed: %s", e)
         info["driver_ver"] = "N/A"
         info["gpu_memory"] = "N/A"
         info["cuda_driver_ver"] = "N/A"
@@ -99,6 +106,7 @@ def detect_hardware() -> dict:
             gpu_names = [torch.cuda.get_device_name(i) for i in range(info["gpu_count"])]
             info["torch_gpu_names"] = ", ".join(gpu_names)
     except ImportError:
+        log.debug("torch not installed")
         info["torch_ver"] = "NOT INSTALLED"
         info["torch_cuda_available"] = False
         info["torch_cuda_ver"] = "N/A"
@@ -162,6 +170,7 @@ def resolve_pytorch_cuda_suffix(driver_cuda_ver: str, torch_ver: str) -> str:
         minor = int(parts[1]) if len(parts) > 1 else 0
         driver = float(f"{major}.{minor}")
     except (ValueError, IndexError):
+        log.debug("resolve_cuda_suffix: invalid driver ver=%s, fallback to 124", driver_cuda_ver)
         return "124"  # safe fallback
 
     tv = tuple(int(x) for x in torch_ver.split(".")[:3])
@@ -171,11 +180,15 @@ def resolve_pytorch_cuda_suffix(driver_cuda_ver: str, torch_ver: str) -> str:
             # Check known-bad: does this CUDA suffix have our torch version?
             min_tv = _CUDA_MIN_TORCH.get(suffix)
             if min_tv is None or tv >= min_tv:
+                log.debug("resolve_cuda_suffix: driver=%s torch=%s → cu%s",
+                         driver_cuda_ver, torch_ver, suffix)
                 return suffix
-            # torch version too old for this CUDA suffix, try next
+            log.debug("resolve_cuda_suffix: cu%s requires torch>=%s, have %s — skipping",
+                     suffix, ".".join(map(str, min_tv)), torch_ver)
             continue
 
-    return "124"  # should never reach here, but fall back
+    log.warning("resolve_cuda_suffix: no matching CUDA version for driver=%s, fallback to 124",
+                driver_cuda_ver)
 
 
 def get_display_device() -> str:

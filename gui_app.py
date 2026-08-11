@@ -190,11 +190,15 @@ class TTSApp:
             t0 = time.perf_counter()
             try:
                 os.environ["PKUSEG_HOME"] = str(Path(__file__).parent / ".pkuseg")
+                import torch
                 from chatterbox.mtl_tts import ChatterboxMultilingualTTS  # lazy import
                 log.debug("importing ChatterboxMultilingualTTS took %.1fs", time.perf_counter() - t0)
                 t1 = time.perf_counter()
+                # Load in float16 on GPU for ~2x speedup (half VRAM, faster tensor cores)
                 self.model = ChatterboxMultilingualTTS.from_pretrained(
-                    device=device, t3_model="v3"
+                    device=device,
+                    t3_model="v3",
+                    torch_dtype=torch.float16 if device == "cuda" else None,
                 )
                 log.info("model loaded in %.1fs (device=%s)", time.perf_counter() - t1, device)
                 self.root.after(0, self._on_model_loaded, device)
@@ -424,7 +428,7 @@ class TTSApp:
             t0 = time.perf_counter()
             try:
                 import torchaudio as ta  # lazy import
-                wav = self.model.generate(text, language_id="zh")
+                wav = self.model.generate(text, language_id="zh", n_cfm_timesteps=5)
                 gen_elapsed = time.perf_counter() - t0
                 log.info("synthesis: generate took %.1fs, wav_len=%d samples", gen_elapsed, len(wav))
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:17]

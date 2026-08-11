@@ -130,11 +130,17 @@ class Conditionals:
     t3: T3Cond
     gen: dict
 
-    def to(self, device):
-        self.t3 = self.t3.to(device=device)
-        for k, v in self.gen.items():
-            if torch.is_tensor(v):
-                self.gen[k] = v.to(device=device)
+    def to(self, device=None, dtype=None):
+        if device is not None:
+            self.t3 = self.t3.to(device=device)
+            for k, v in self.gen.items():
+                if torch.is_tensor(v):
+                    self.gen[k] = v.to(device=device)
+        if dtype is not None:
+            self.t3 = self.t3.to(dtype=dtype)
+            for k, v in self.gen.items():
+                if torch.is_tensor(v) and v.dtype.is_floating_point:
+                    self.gen[k] = v.to(dtype=dtype)
         return self
 
     def save(self, fpath: Path):
@@ -185,9 +191,14 @@ class ChatterboxMultilingualTTS:
         ckpt_dir,
         device,
         t3_model: str | None = None,
+        torch_dtype: torch.dtype | None = None,
     ) -> 'ChatterboxMultilingualTTS':
         ckpt_dir = Path(ckpt_dir)
         t3_model = _resolve_multilingual_t3_model(t3_model)
+
+        # Use float16 for GPU inference unless explicitly disabled
+        if torch_dtype is None and device == "cuda":
+            torch_dtype = torch.float16
 
         # Always load to CPU first for non-CUDA devices to handle CUDA-saved models
         if device in ["cpu", "mps"]:
@@ -206,7 +217,10 @@ class ChatterboxMultilingualTTS:
         if "model" in t3_state.keys():
             t3_state = t3_state["model"][0]
         t3.load_state_dict(t3_state)
-        t3.to(device).eval()
+        t3.to(device)
+        if torch_dtype is not None and device == "cuda":
+            t3 = t3.to(dtype=torch_dtype)
+        t3.eval()
 
         s3gen = S3Gen()
         s3gen.load_state_dict(
@@ -221,6 +235,8 @@ class ChatterboxMultilingualTTS:
         conds = None
         if (builtin_voice := ckpt_dir / "conds.pt").exists():
             conds = Conditionals.load(builtin_voice, map_location=map_location).to(device)
+            if torch_dtype is not None and device == "cuda":
+                conds.t3 = conds.t3.to(dtype=torch_dtype)
 
         return cls(t3, s3gen, ve, tokenizer, device, conds=conds)
 
@@ -229,6 +245,7 @@ class ChatterboxMultilingualTTS:
         cls,
         device: torch.device,
         t3_model: str | None = None,
+        torch_dtype: torch.dtype | None = None,
     ) -> 'ChatterboxMultilingualTTS':
         # Check if MPS is available on macOS
         if device == "mps" and not torch.backends.mps.is_available():
@@ -248,7 +265,7 @@ class ChatterboxMultilingualTTS:
                 token=os.getenv("HF_TOKEN"),
             )
         )
-        return cls.from_local(ckpt_dir, device, t3_model=t3_model)
+        return cls.from_local(ckpt_dir, device, t3_model=t3_model, torch_dtype=torch_dtype)
     
     def prepare_conditionals(self, wav_fpath, exaggeration=0.5):
         ## Load reference wav
@@ -275,6 +292,10 @@ class ChatterboxMultilingualTTS:
             cond_prompt_speech_tokens=t3_cond_prompt_tokens,
             emotion_adv=exaggeration * torch.ones(1, 1, 1),
         ).to(device=self.device)
+        # Match model dtype (e.g., float16 on GPU)
+        model_dtype = next(self.t3.parameters()).dtype
+        if t3_cond.speaker_emb.dtype != model_dtype:
+            t3_cond = t3_cond.to(dtype=model_dtype)
         self.conds = Conditionals(t3_cond, s3gen_ref_dict)
 
     def generate(
@@ -288,6 +309,7 @@ class ChatterboxMultilingualTTS:
         repetition_penalty=1.2,
         min_p=0.05,
         top_p=1.0,
+        n_cfm_timesteps=None,
     ):
         # Validate language_id
         if language_id and language_id.lower() not in SUPPORTED_LANGUAGES:
@@ -342,6 +364,7 @@ class ChatterboxMultilingualTTS:
             wav, _ = self.s3gen.inference(
                 speech_tokens=speech_tokens,
                 ref_dict=self.conds.gen,
+                n_cfm_timesteps=n_cfm_timesteps,
             )
             wav = wav.squeeze(0).detach().cpu().numpy()
 

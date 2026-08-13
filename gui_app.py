@@ -65,6 +65,7 @@ class TTSApp:
         self.is_loading = False
         self.is_synthesizing = False
         self.current_device = tk.StringVar(value="cpu")
+        self.cfg_weight = tk.DoubleVar(value=0.5)
 
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         log.debug("output_dir=%s", OUTPUT_DIR)
@@ -129,15 +130,32 @@ class TTSApp:
         self.input_text.bind("<Return>", self._on_enter_key)
         self.input_text.bind("<Control-Return>", self._on_enter_key)
 
-        # ── Send button ──
+        # ── Send button + CFG weight control ──
         btn_frame = ttk.Frame(self.root, padding=(10, 0, 10, 10))
         btn_frame.pack(fill=tk.X, side=tk.BOTTOM)
+
+        # Classifier-free guidance (cfg_weight) slider for voice quality control.
+        cfg_frame = ttk.Frame(btn_frame)
+        cfg_frame.pack(side=tk.LEFT)
+        ttk.Label(cfg_frame, text="CFG weight:").pack(side=tk.LEFT)
+        self.cfg_weight_scale = ttk.Scale(
+            cfg_frame, from_=0.0, to=1.0, variable=self.cfg_weight,
+            orient=tk.HORIZONTAL, length=160,
+            command=self._on_cfg_weight_change,
+        )
+        self.cfg_weight_scale.pack(side=tk.LEFT, padx=(6, 4))
+        self.cfg_weight_label = ttk.Label(cfg_frame, text="0.50", width=5, anchor=tk.W)
+        self.cfg_weight_label.pack(side=tk.LEFT)
+
         self.send_btn = ttk.Button(
             btn_frame, text="Send", command=self._on_send, state=tk.DISABLED
         )
         self.send_btn.pack(side=tk.RIGHT, ipadx=20)
 
         self.input_text.focus_set()
+
+    def _on_cfg_weight_change(self, value):
+        self.cfg_weight_label.config(text=f"{float(value):.2f}")
 
     # ---- Dependency Check & Model Loading ----
 
@@ -417,7 +435,8 @@ class TTSApp:
             messagebox.showwarning("Busy", "Model is still loading.")
             return
 
-        log.info("send: text_len=%d text=%.40s", len(text), text)
+        cfg_weight = self.cfg_weight.get()
+        log.info("send: text_len=%d cfg_weight=%.2f text=%.40s", len(text), cfg_weight, text)
         self._append_history("You", text)
         self.input_text.delete("1.0", tk.END)
         self.is_synthesizing = True
@@ -428,7 +447,9 @@ class TTSApp:
             t0 = time.perf_counter()
             try:
                 import torchaudio as ta  # lazy import
-                wav = self.model.generate(text, language_id="zh", n_cfm_timesteps=5)
+                wav = self.model.generate(
+                    text, language_id="zh", n_cfm_timesteps=5, cfg_weight=cfg_weight
+                )
                 gen_elapsed = time.perf_counter() - t0
                 log.info("synthesis: generate took %.1fs, wav_len=%d samples", gen_elapsed, len(wav))
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:17]

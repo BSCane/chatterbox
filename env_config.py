@@ -172,6 +172,19 @@ def find_best_mirrors(
 
 # ---- Installation command generation ----
 
+def get_torchvision_version(torch_version: str) -> str:
+    """Map a torch version to its matching torchvision version.
+
+    torchvision uses an independent 0.x scheme where torch 2.6 -> 0.21,
+    torch 2.7 -> 0.22, etc. (torchvision minor = torch minor + 15).
+    """
+    try:
+        major, minor = torch_version.split(".")[:2]
+        return f"0.{int(minor) + 15}.0"
+    except (ValueError, TypeError):
+        return "0.21.0"
+
+
 def get_install_command(
     python_exe: str,
     torch_version: str,
@@ -211,6 +224,28 @@ def get_install_command(
         parts.append("--force-reinstall")
     parts.append(f"torch=={torch_version}")
     parts.append(f"torchaudio=={torch_version}")
+    parts.append(f"torchvision=={get_torchvision_version(torch_version)}")
+    return " ".join(parts)
+
+
+def get_chatterbox_install_command(
+    python_exe: str,
+    project_dir: str,
+    pypi_mirror_url: str | None = None,
+) -> str:
+    """Generate a ``pip install -e .`` command for the chatterbox package.
+
+    The CUDA torch/torchaudio wheels are installed first by the auto-config
+    flow, so this command only needs the fastest PyPI mirror to pull the
+    remaining pure-Python dependencies (transformers, librosa, etc.).
+    """
+    parts = [
+        f'"{python_exe}"',
+        "-m", "pip", "install",
+        "-e", f'"{project_dir}"',
+    ]
+    if pypi_mirror_url:
+        parts.extend(["--index-url", pypi_mirror_url])
     return " ".join(parts)
 
 

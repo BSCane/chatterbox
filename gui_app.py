@@ -27,6 +27,7 @@ from app_utils import (
 )
 from env_config import (
     find_best_mirrors,
+    get_chatterbox_install_command,
     get_install_command,
     parse_pip_progress,
     run_pip_install,
@@ -253,6 +254,12 @@ class TTSApp:
             try:
                 os.environ["PKUSEG_HOME"] = str(Path(__file__).parent / ".pkuseg")
                 import torch
+                # Ensure the src layout is importable even when `pip install -e .`
+                # completed after this process started: sys.path is fixed at
+                # startup, so a freshly written .pth file is not re-read here.
+                src_dir = str(Path(__file__).parent / "src")
+                if src_dir not in sys.path:
+                    sys.path.insert(0, src_dir)
                 from chatterbox.mtl_tts import ChatterboxMultilingualTTS  # lazy import
                 log.debug("importing ChatterboxMultilingualTTS took %.1fs", time.perf_counter() - t0)
                 t1 = time.perf_counter()
@@ -304,8 +311,8 @@ class TTSApp:
 
         def _worker():
             # Step 1: Detect hardware
-            log.debug("auto-config step 1/4: hardware detection")
-            self.root.after(0, self._append_history, "系统", "步骤 1/4：正在检测硬件...")
+            log.debug("auto-config step 1/5: hardware detection")
+            self.root.after(0, self._append_history, "系统", "步骤 1/5：正在检测硬件...")
             info = detect_hardware()
             cuda_driver = info.get("cuda_driver_ver", "N/A")
             if cuda_driver in ("N/A", "Unknown"):
@@ -323,8 +330,8 @@ class TTSApp:
                            f"  CUDA 后缀：cu{suffix}（torch {torch_ver}）\n")
 
             # Step 2: Test mirrors
-            log.debug("auto-config step 2/4: mirror testing")
-            self.root.after(0, self._append_history, "系统", "步骤 2/4：正在测试镜像速度...")
+            log.debug("auto-config step 2/5: mirror testing")
+            self.root.after(0, self._append_history, "系统", "步骤 2/5：正在测试镜像速度...")
             mirror_logs = []
 
             def _log(msg):
@@ -341,9 +348,11 @@ class TTSApp:
                 best_name, best_url = "pypi.org", "https://pypi.org/simple/"
                 log.warning("auto-config: mirror test failed — %s", e)
 
+            self._best_mirror_url = best_url
+
             # Step 3: Generate install command
-            log.debug("auto-config step 3/4: generating install command")
-            self.root.after(0, self._append_history, "系统", "\n步骤 3/4：正在准备安装命令...")
+            log.debug("auto-config step 3/5: generating install command")
+            self.root.after(0, self._append_history, "系统", "\n步骤 3/5：正在准备安装命令...")
             force = info["torch_installed"] and not info["torch_cuda_available"]
             cmd = get_install_command(
                 python_exe=sys.executable,
@@ -367,7 +376,8 @@ class TTSApp:
         msg = (
             f"CUDA 驱动：{driver}\n"
             f"镜像：{mirror}\n"
-            f"{'将用 CUDA 版替换 CPU 版 PyTorch。' if force else '将安装 CUDA 版 PyTorch。'}\n\n"
+            f"{'将用 CUDA 版替换 CPU 版 PyTorch。' if force else '将安装 CUDA 版 PyTorch。'}\n"
+            f"之后将自动安装 chatterbox 依赖（pip install -e .）。\n\n"
             f"可能需要较长时间（约 2.5 GB 下载）。是否继续？"
         )
         ok = messagebox.askyesno("安装 CUDA 版 PyTorch？", msg)
@@ -391,30 +401,84 @@ class TTSApp:
         run_pip_install(cmd, on_output=_on_line, on_complete=_on_done)
 
     def _on_configure_done(self, code: int, elapsed: float):
-        """Called when pip install completes."""
-        log.info("pip install done: exit_code=%d elapsed=%.1fs", code, elapsed)
+        """Called when the CUDA PyTorch install completes."""
+        log.info("torch install done: exit_code=%d elapsed=%.1fs", code, elapsed)
         self._set_ui_state(ready=False, status_text="检查中...")
         if code == 0:
-            self._append_history("系统", f"安装完成（{elapsed:.0f} 秒）。\n")
-            # Re-check CUDA
-            try:
-                import importlib
-                import torch
-                importlib.reload(torch)
-                if torch.cuda.is_available():
-                    log.info("CUDA now available after install — switching to GPU")
-                    self.current_device.set("cuda")
-                    self._append_history("系统", "CUDA 现在可用了！正在切换到 GPU。\n")
-                    self._load_model()
-                else:
-                    log.warning("CUDA still unavailable after install")
-                    self._append_history("系统", "仍无 CUDA 可用，可能需要重启。\n")
-            except Exception as e:
-                log.warning("re-check torch after install failed: %s", e)
-                self._append_history("系统", "无法重新检测 torch，建议重启。\n")
+            self._append_history("系统", f"PyTorch 安装完成（{elapsed:.0f} 秒）。\n")
+            self._install_chatterbox()
         else:
-            log.error("pip install failed: exit_code=%d", code)
-        self.status_label.configure(text="就绪")
+            log.error("torch install failed: exit_code=%d", code)
+            self._append_history("系统", "PyTorch 安装失败。\n")
+            self.status_label.configure(text="就绪")
+
+    def _install_chatterbox(self):
+        """Install the chatterbox package and its remaining dependencies."""
+        log.info("chatterbox install: starting pip install -e .")
+        self._append_history("系统", "步骤 5/5：正在安装 chatterbox 依赖...\n")
+        self.status_label.configure(text="正在安装 chatterbox 依赖...")
+
+        project_dir = Path(__file__).parent
+        mirror = getattr(self, "_best_mirror_url", None)
+        cmd = get_chatterbox_install_command(
+            sys.executable, str(project_dir), mirror
+        )
+        log.info("chatterbox install: cmd length=%d", len(cmd))
+
+        def _on_line(line):
+            progress = parse_pip_progress(line)
+            if progress:
+                self.root.after(0, self.status_label.configure, {"text": progress})
+
+        def _on_done(code, elapsed):
+            self.root.after(0, self._on_chatterbox_done, code, elapsed)
+
+        run_pip_install(cmd, on_output=_on_line, on_complete=_on_done)
+
+    def _on_chatterbox_done(self, code: int, elapsed: float):
+        """Called when the chatterbox install completes."""
+        log.info("chatterbox install done: exit_code=%d elapsed=%.1fs", code, elapsed)
+        if code == 0:
+            self._append_history("系统", f"chatterbox 依赖安装完成（{elapsed:.0f} 秒）。\n")
+            # Re-check CUDA in a fresh subprocess instead of reloading torch
+            # in-process. Reloading an already-imported torch on Windows hits
+            # WinError 127 because pip has replaced the loaded DLL on disk.
+            threading.Thread(target=self._recheck_cuda_worker, daemon=True).start()
+        else:
+            log.error("chatterbox install failed: exit_code=%d", code)
+            self._append_history("系统", "chatterbox 依赖安装失败，请手动运行：pip install -e .\n")
+            self.status_label.configure(text="就绪")
+
+    def _recheck_cuda_worker(self):
+        """Detect CUDA availability in a subprocess after torch (re)install."""
+        script = (
+            "import torch;"
+            "print('CUDA_OK' if torch.cuda.is_available() else 'CUDA_NO')"
+        )
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-c", script],
+                capture_output=True, text=True, timeout=120,
+            )
+            output = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+            cuda_ok = proc.returncode == 0 and "CUDA_OK" in output
+            log.info("re-check CUDA subprocess: returncode=%d cuda_ok=%s",
+                     proc.returncode, cuda_ok)
+        except Exception as e:
+            log.warning("re-check torch via subprocess failed: %s", e)
+            cuda_ok = False
+        self.root.after(0, self._on_recheck_cuda_done, cuda_ok)
+
+    def _on_recheck_cuda_done(self, cuda_ok: bool):
+        if cuda_ok:
+            log.info("CUDA now available after install — switching to GPU")
+            self.current_device.set("cuda")
+            self._append_history("系统", "CUDA 现在可用了！正在切换到 GPU。\n")
+            self._load_model()
+        else:
+            log.warning("CUDA still unavailable after install")
+            self._append_history("系统", "仍无 CUDA 可用，可能需要重启。\n")
+            self.status_label.configure(text="就绪")
 
     def _on_device_switch(self, event):
         """Handle device dropdown selection."""

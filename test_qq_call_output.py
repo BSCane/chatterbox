@@ -1,0 +1,384 @@
+"""Tests for the TTS-to-virtual-microphone (QQ call) feature.
+
+Covers the pure helpers and the two new modules (``mic_player`` / ``audio_router``)
+without requiring real VoiceMeeter / sounddevice / pycaw hardware, then simulates
+the GUI toggle + send flow with a mocked model to prove the audio actually reaches
+the virtual-mic player.
+"""
+
+import sys
+import time
+import tkinter as tk
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import audio_router  # noqa: E402
+import gui_app  # noqa: E402
+import mic_player  # noqa: E402
+
+
+# --------------------------------------------------------------------------- #
+# Fakes shared across tests
+# --------------------------------------------------------------------------- #
+
+class FakeTensor:
+    """Minimal torch-like tensor so wav_to_samples works without torch."""
+
+    def __len__(self):
+        return 3
+
+    def detach(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def float(self):
+        return self
+
+    def numpy(self):
+        return np.array([0.1, -0.2, 0.3], dtype=np.float32)
+
+
+class FakeModel:
+    """Records generate() and returns a fake tensor instead of real audio."""
+
+    sr = 24000
+
+    def __init__(self):
+        self.calls = []
+
+    def generate(self, text, **kwargs):
+        self.calls.append({"text": text, **kwargs})
+        return FakeTensor()
+
+
+class FakeVMStrip:
+    B1 = False
+    A1 = False
+
+
+class FakeVMBus:
+    mute = False
+
+
+class FakeVM:
+    """Mimics voicemeeterlib remote object surface used by AudioRouter."""
+
+    def __init__(self):
+        self.strip = [None, None, FakeVMStrip()]
+        self.bus = [None, FakeVMBus()]
+        self.applied = []
+        self.logged_out = False
+
+    def login(self):
+        pass
+
+    def logout(self):
+        self.logged_out = True
+
+    def apply(self, mapping):
+        self.applied.append(mapping)
+
+
+class FakeDevice:
+    def __init__(self, name, device_id):
+        self.FriendlyName = name
+        self.id = device_id
+
+    def GetId(self):
+        return self.id
+
+
+class FakeAudioUtilities:
+    """Mimics pycaw AudioUtilities used by AudioRouter."""
+
+    def __init__(self):
+        self.render = [FakeDevice("VoiceMeeter Input (VAIO)", "vaio_id")]
+        self.capture = [FakeDevice("VoiceMeeter Out B1", "b1_id")]
+        self.mic = FakeDevice("Microphone (USB)", "mic_id")
+        self.set_default_calls = []
+
+    def GetAllDevices(self, flow, state):
+        return self.render if flow == 1 else self.capture
+
+    def GetMicrophone(self):
+        return self.mic
+
+    def SetDefaultDevice(self, device_id, roles=None):
+        self.set_default_calls.append((device_id, roles))
+
+
+class FakeEDataFlow:
+    eRender = mock.MagicMock(value=1)
+    eCapture = mock.MagicMock(value=2)
+
+
+class FakeDEVICE_STATE:
+    ACTIVE = mock.MagicMock(value=1)
+
+
+class FakeERole:
+    eConsole = 1
+    eMultimedia = 2
+    eCommunications = 3
+
+
+# --------------------------------------------------------------------------- #
+# Pure helpers
+# --------------------------------------------------------------------------- #
+
+class TestPureHelpers(unittest.TestCase):
+    def test_match_vaio_device(self):
+        devices = [
+            {"name": "Speakers", "max_output_channels": 2},
+            {"name": "VoiceMeeter Input (VAIO)", "max_output_channels": 8},
+            {"name": "VoiceMeeter Aux Input", "max_output_channels": 8},
+        ]
+        self.assertEqual(mic_player.match_vaio_device(devices), 1)
+
+    def test_match_vaio_device_none(self):
+        self.assertIsNone(mic_player.match_vaio_device([]))
+        self.assertIsNone(mic_player.match_vaio_device(
+            [{"name": "Speakers", "max_output_channels": 2}]
+        ))
+
+    def test_match_playback_and_recording_names(self):
+        self.assertTrue(audio_router.match_vaio_playback_name("VoiceMeeter Input (VAIO)"))
+        self.assertFalse(audio_router.match_vaio_playback_name("VoiceMeeter Aux Input"))
+        self.assertTrue(audio_router.match_b1_recording_name("VoiceMeeter Out B1"))
+        self.assertFalse(audio_router.match_b1_recording_name("VoiceMeeter Out B2"))
+
+    def test_wav_to_samples_normalizes(self):
+        samples = mic_player.wav_to_samples(FakeTensor())
+        self.assertEqual(samples.shape, (3,))
+        self.assertEqual(samples.dtype, np.float32)
+        self.assertAlmostEqual(float(np.max(np.abs(samples))), 1.0)
+
+    def test_routing_snapshot_roundtrip(self):
+        snap = audio_router.RoutingSnapshot(
+            vm_strip2_b1=True, vm_strip2_a1=True, vm_bus1_mute=False, windows_rec_id="mic_id"
+        )
+        restored = audio_router.RoutingSnapshot.from_json(snap.to_json())
+        self.assertEqual(restored, snap)
+
+
+# --------------------------------------------------------------------------- #
+# MicPlayer (mocked sounddevice)
+# --------------------------------------------------------------------------- #
+
+class TestMicPlayer(unittest.TestCase):
+    def _install_sounddevice(self, devices):
+        fake_sd = mock.MagicMock()
+        fake_sd.query_devices.return_value = devices
+        fake_sd.OutputStream = mock.MagicMock()
+        fake_sd.CallbackStop = Exception
+        fake_sd.sleep = mock.MagicMock()
+        patch = mock.patch.dict(sys.modules, {"sounddevice": fake_sd})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return fake_sd
+
+    def test_discovers_vaio_device(self):
+        self._install_sounddevice([
+            {"name": "Speakers", "max_output_channels": 2},
+            {"name": "VoiceMeeter Input (VAIO)", "max_output_channels": 8},
+        ])
+        player = mic_player.MicPlayer()
+        self.assertTrue(player.is_available)
+        self.assertEqual(player._device, 1)
+
+    def test_play_raises_without_device(self):
+        self._install_sounddevice([{"name": "Speakers", "max_output_channels": 2}])
+        player = mic_player.MicPlayer()
+        self.assertFalse(player.is_available)
+        with self.assertRaises(RuntimeError):
+            player.play(np.zeros(100, dtype=np.float32), 24000)
+
+    def test_debug_callback_invoked(self):
+        self._install_sounddevice([
+            {"name": "VoiceMeeter Input (VAIO)", "max_output_channels": 8},
+        ])
+        messages = []
+        mic_player.MicPlayer(on_debug=messages.append)
+        self.assertTrue(any("VAIO device index=" in m for m in messages))
+
+
+# --------------------------------------------------------------------------- #
+# AudioRouter (mocked voicemeeterlib + pycaw)
+# --------------------------------------------------------------------------- #
+
+class TestAudioRouter(unittest.TestCase):
+    def _install_backends(self):
+        self.fake_vm = FakeVM()
+        self.audio_utils = FakeAudioUtilities()
+
+        fake_voicemeeterlib = types.ModuleType("voicemeeterlib")
+        fake_voicemeeterlib.api = mock.MagicMock(return_value=self.fake_vm)
+
+        fake_pycaw_pycaw = types.ModuleType("pycaw.pycaw")
+        fake_pycaw_pycaw.AudioUtilities = self.audio_utils
+        fake_pycaw_pycaw.EDataFlow = FakeEDataFlow()
+        fake_pycaw_pycaw.DEVICE_STATE = FakeDEVICE_STATE()
+        fake_pycaw_pycaw.ERole = FakeERole()
+
+        fake_pycaw_pkg = types.ModuleType("pycaw")
+        fake_pycaw_pkg.pycaw = fake_pycaw_pycaw
+
+        patch = mock.patch.dict(sys.modules, {
+            "voicemeeterlib": fake_voicemeeterlib,
+            "pycaw": fake_pycaw_pkg,
+            "pycaw.pycaw": fake_pycaw_pycaw,
+        })
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_connect_success_and_disconnect(self):
+        self._install_backends()
+        router = audio_router.AudioRouter()
+        self.assertTrue(router.connect())
+        self.assertTrue(router.is_connected())
+        router.disconnect()
+        self.assertFalse(router.is_connected())
+        self.assertTrue(self.fake_vm.logged_out)
+
+    def test_connect_failure(self):
+        self._install_backends()
+        sys.modules["voicemeeterlib"].api.side_effect = Exception("boom")
+        router = audio_router.AudioRouter()
+        self.assertFalse(router.connect())
+        self.assertFalse(router.is_connected())
+
+    def test_enable_and_restore_routing(self):
+        self._install_backends()
+        router = audio_router.AudioRouter()
+        router.connect()
+        snap = router.capture()
+
+        router.enable_tts_to_mic()
+        self.assertTrue(self.fake_vm.applied)
+        self.assertIn("strip-2", self.fake_vm.applied[-1])
+        self.assertEqual(self.audio_utils.set_default_calls[-1][0], "b1_id")
+
+        router.restore(snap)
+        self.assertEqual(self.audio_utils.set_default_calls[-1][0], "mic_id")
+
+    def test_debug_callback_invoked(self):
+        self._install_backends()
+        messages = []
+        router = audio_router.AudioRouter(on_debug=messages.append)
+        router.connect()
+        router.disconnect()
+        self.assertTrue(any("connected" in m for m in messages))
+
+
+# --------------------------------------------------------------------------- #
+# GUI simulation (mocked model + mocked router/player)
+# --------------------------------------------------------------------------- #
+
+class TestMicOutputGui(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = tk.Tk()
+        cls.root.withdraw()
+        cls._patches = [
+            mock.patch.object(gui_app.TTSApp, "_check_deps_and_load", lambda self: None),
+            mock.patch.dict(sys.modules, {"torchaudio": mock.MagicMock()}),
+        ]
+        for patch in cls._patches:
+            patch.start()
+
+        cls.app = gui_app.TTSApp(cls.root)
+        cls.model = FakeModel()
+        cls.app.model = cls.model
+        cls.app.is_loading = False
+
+    @classmethod
+    def tearDownClass(cls):
+        for patch in reversed(cls._patches):
+            patch.stop()
+        cls.root.destroy()
+
+    def setUp(self):
+        self.app.output_to_mic.set(False)
+        self.app.mic_router = None
+        self.app.mic_player = None
+        self.app.is_synthesizing = False
+
+    def _wait_until(self, cond, timeout=5.0):
+        deadline = time.time() + timeout
+        while not cond():
+            if time.time() > deadline:
+                self.fail("condition not met in time")
+            time.sleep(0.01)
+
+    def test_toggle_enable_then_disable(self):
+        fake_router = mock.MagicMock()
+        fake_router.connect.return_value = True
+        fake_player = mock.MagicMock()
+        fake_player.is_available = True
+
+        self.app.mic_router = fake_router
+        self.app.mic_player = fake_player
+
+        # Enable
+        self.app._on_toggle_mic()
+        self.assertTrue(self.app.output_to_mic.get())
+        self.assertEqual(self.app.btn_mic.cget("text"), "Mic Output: ON")
+        fake_router.connect.assert_called_once()
+        fake_router.capture.assert_called_once()
+        fake_router.save_snapshot.assert_called_once()
+        fake_router.enable_tts_to_mic.assert_called_once()
+
+        # Disable
+        self.app._on_toggle_mic()
+        self.assertFalse(self.app.output_to_mic.get())
+        self.assertEqual(self.app.btn_mic.cget("text"), "Mic Output: OFF")
+        fake_player.stop.assert_called_once()
+        fake_router.restore.assert_called_once()
+        fake_router.disconnect.assert_called_once()
+
+    def test_send_plays_to_mic(self):
+        fake_player = mock.MagicMock()
+        fake_player.is_available = True
+        self.app.mic_player = fake_player
+        self.app.output_to_mic.set(True)
+
+        self.app.input_text.delete("1.0", tk.END)
+        self.app.input_text.insert("1.0", "你好世界")
+        self.app._on_send()
+
+        self._wait_until(lambda: fake_player.play.called)
+        args, kwargs = fake_player.play.call_args
+        samples, sr = args
+        self.assertEqual(sr, 24000)
+        self.assertAlmostEqual(float(np.max(np.abs(samples))), 1.0)
+
+        # model.generate must still carry the fast-path params
+        self.assertTrue(self.model.calls)
+        self.assertEqual(self.model.calls[-1]["n_cfm_timesteps"], 2)
+
+    def test_send_does_not_play_when_disabled(self):
+        fake_player = mock.MagicMock()
+        fake_player.is_available = True
+        self.app.mic_player = fake_player
+        self.app.output_to_mic.set(False)
+
+        self.app.input_text.delete("1.0", tk.END)
+        self.app.input_text.insert("1.0", "你好世界")
+        self.app._on_send()
+
+        self._wait_until(lambda: len(self.model.calls) >= 1)
+        time.sleep(0.1)
+        fake_player.play.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

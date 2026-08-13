@@ -59,6 +59,7 @@ class TTSApp:
         self.root.title(WINDOW_TITLE)
         self.root.geometry(WINDOW_SIZE)
         self.root.resizable(True, True)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self.model = None
         self.model_device: str | None = None  # tracks actual device the model is on
@@ -66,6 +67,9 @@ class TTSApp:
         self.is_synthesizing = False
         self.current_device = tk.StringVar(value="cpu")
         self.cfg_weight = tk.DoubleVar(value=0.5)
+        self.output_to_mic = tk.BooleanVar(value=False)
+        self.mic_router = None
+        self.mic_player = None
 
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         log.debug("output_dir=%s", OUTPUT_DIR)
@@ -95,6 +99,11 @@ class TTSApp:
         )
         self.device_combo.pack(side=tk.LEFT)
         self.device_combo.bind("<<ComboboxSelected>>", self._on_device_switch)
+
+        self.btn_mic = ttk.Button(
+            toolbar, text="Mic Output: OFF", command=self._on_toggle_mic
+        )
+        self.btn_mic.pack(side=tk.LEFT, padx=(16, 0))
 
         # Dependency status label
         self.dep_label = ttk.Label(toolbar, text="Deps: checking...", foreground="gray")
@@ -419,6 +428,76 @@ class TTSApp:
         self._append_history("System", f"Switching device to {new_device}...\n")
         self._load_model()
 
+    # ---- Mic Output (route TTS to virtual microphone) ----
+
+    def _on_toggle_mic(self):
+        """Toggle TTS audio routing to the virtual microphone."""
+        if not self.output_to_mic.get():
+            self._enable_mic_output()
+        else:
+            self._disable_mic_output()
+
+    def _enable_mic_output(self):
+        log.info("mic output: enabling")
+        try:
+            from audio_router import AudioRouter, AudioRouterError  # lazy import
+            from mic_player import MicPlayer  # lazy import
+        except ImportError as e:
+            log.warning("mic output: missing dependencies — %s", e)
+            self._append_history("System", "Mic output unavailable: missing deps (pycaw/voicemeeterlib/sounddevice).\n")
+            messagebox.showwarning("Mic Output", "Missing dependencies. Run: pip install -e .[mic]")
+            return
+
+        if self.mic_router is None:
+            self.mic_router = AudioRouter(debug=True, on_debug=lambda m: log.debug("router: %s", m))
+        if self.mic_player is None:
+            self.mic_player = MicPlayer(debug=True, on_debug=lambda m: log.debug("player: %s", m))
+
+        if not self.mic_router.connect():
+            self._append_history("System", "VoiceMeeter is not running.\n")
+            messagebox.showwarning("Mic Output", "VoiceMeeter is not running. Please start VoiceMeeter first.")
+            return
+
+        if not self.mic_player.is_available:
+            self._append_history("System", "VoiceMeeter VAIO input device not found.\n")
+            self.mic_router.disconnect()
+            messagebox.showerror("Mic Output", "VoiceMeeter VAIO input device not found.")
+            return
+
+        try:
+            snap = self.mic_router.capture()
+            self.mic_router.save_snapshot(snap)
+            self.mic_router.enable_tts_to_mic()
+        except AudioRouterError as e:
+            self._append_history("System", f"Mic routing failed: {e}\n")
+            self.mic_router.disconnect()
+            messagebox.showerror("Mic Output", str(e))
+            return
+
+        self.output_to_mic.set(True)
+        self.btn_mic.configure(text="Mic Output: ON")
+        self._append_history("System", "Mic output enabled. Set QQ microphone to 'VoiceMeeter Out B1'.\n")
+
+    def _disable_mic_output(self):
+        log.info("mic output: disabling")
+        self.output_to_mic.set(False)
+        self.btn_mic.configure(text="Mic Output: OFF")
+        if self.mic_player is not None:
+            self.mic_player.stop()
+        if self.mic_router is not None:
+            snap = self.mic_router.load_snapshot()
+            if snap is not None:
+                self.mic_router.restore(snap)
+            self.mic_router.clear_snapshot()
+            self.mic_router.disconnect()
+        self._append_history("System", "Mic output disabled.\n")
+
+    def _on_close(self):
+        """Restore audio routing (if enabled) before closing the window."""
+        if self.output_to_mic.get():
+            self._disable_mic_output()
+        self.root.destroy()
+
     # ---- TTS Synthesis ----
 
     def _on_send(self):
@@ -436,6 +515,7 @@ class TTSApp:
             return
 
         cfg_weight = self.cfg_weight.get()
+        output_to_mic = self.output_to_mic.get()
         log.info("send: text_len=%d cfg_weight=%.2f text=%.40s", len(text), cfg_weight, text)
         self._append_history("You", text)
         self.input_text.delete("1.0", tk.END)
@@ -456,6 +536,16 @@ class TTSApp:
                 out_path = OUTPUT_DIR / f"tts_{timestamp}.wav"
                 ta.save(str(out_path), wav, self.model.sr)
                 log.info("synthesis: saved to %s (total %.1fs)", out_path.name, time.perf_counter() - t0)
+
+                if output_to_mic and self.mic_player is not None:
+                    try:
+                        from mic_player import wav_to_samples  # lazy import
+                        samples = wav_to_samples(wav)
+                        self.mic_player.play(samples, self.model.sr)
+                        log.info("mic output: playing %d samples to virtual mic", len(samples))
+                    except Exception as e:
+                        log.warning("mic output failed: %s", e)
+
                 self.root.after(0, self._on_synth_done, str(out_path))
             except Exception as e:
                 log.exception("synthesis failed")

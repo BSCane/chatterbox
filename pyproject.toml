@@ -31,6 +31,15 @@ dependencies = [
     "omegaconf"
 ]
 
+[project.optional-dependencies]
+mic = [
+    "voicemeeter-api>=2.5.0",
+    "pycaw>=20240210",
+    "comtypes>=1.4.0",
+    "sounddevice>=0.5.0",
+    "soundfile>=0.12.0",
+]
+
 [project.urls]
 Homepage = "https://github.com/resemble-ai/chatterbox"
 Repository = "https://github.com/resemble-ai/chatterbox"

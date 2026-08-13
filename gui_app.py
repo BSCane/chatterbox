@@ -448,7 +448,7 @@ class TTSApp:
             try:
                 import torchaudio as ta  # lazy import
                 wav = self.model.generate(
-                    text, language_id="zh", n_cfm_timesteps=5, cfg_weight=cfg_weight
+                    text, language_id="zh", n_cfm_timesteps=3, cfg_weight=cfg_weight
                 )
                 gen_elapsed = time.perf_counter() - t0
                 log.info("synthesis: generate took %.1fs, wav_len=%d samples", gen_elapsed, len(wav))

@@ -103,7 +103,7 @@ class TestCfgWeight(unittest.TestCase):
             self.assertEqual(call["text"], text)
             self.assertAlmostEqual(call["cfg_weight"], cfg)
             self.assertEqual(call["language_id"], "zh")
-            self.assertEqual(call["n_cfm_timesteps"], 5)
+            self.assertEqual(call["n_cfm_timesteps"], 3)
 
     def test_cfg_weight_zero_boundary(self):
         text = "边界值测试零"

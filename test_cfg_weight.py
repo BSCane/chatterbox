@@ -62,6 +62,7 @@ class TestCfgWeight(unittest.TestCase):
     def setUp(self):
         # Reset state so test order does not leak mutations between cases.
         self.app.cfg_weight.set(0.5)
+        self.app.cfg_weight_entry_var.set("0.50")
         self.app.is_synthesizing = False
 
     def _wait_for_call(self, target, timeout=5.0):
@@ -85,11 +86,16 @@ class TestCfgWeight(unittest.TestCase):
     def test_widgets_exist_and_default(self):
         self.assertTrue(hasattr(self.app, "cfg_weight_scale"))
         self.assertTrue(hasattr(self.app, "cfg_weight_label"))
+        self.assertTrue(hasattr(self.app, "cfg_weight_entry"))
+        self.assertTrue(hasattr(self.app, "cfg_weight_entry_var"))
         self.assertAlmostEqual(self.app.cfg_weight.get(), 0.5)
+        self.assertEqual(self.app.cfg_weight_entry_var.get(), "0.50")
 
     def test_label_updates_on_change(self):
         self.app._on_cfg_weight_change("0.8")
         self.assertEqual(self.app.cfg_weight_label.cget("text"), "0.80")
+        # Slider change must also refresh the numeric entry readout.
+        self.assertEqual(self.app.cfg_weight_entry_var.get(), "0.80")
 
     def test_cfg_weight_reaches_generate(self):
         # (cfg_weight, text) spanning the slider range and varied text lengths.
@@ -117,6 +123,35 @@ class TestCfgWeight(unittest.TestCase):
         self.assertEqual(call["text"], text)
         self.assertEqual(call["cfg_weight"], 1.0)
 
+    def test_entry_input_updates_value_and_generate(self):
+        # Simulate a user typing a value into the entry box and confirming it.
+        text = "直接输入数值测试"
+        for raw in ("0.30", "0.75"):
+            self.app.cfg_weight_entry_var.set(raw)
+            self.app._on_cfg_weight_entry()
+            self.assertAlmostEqual(self.app.cfg_weight.get(), float(raw))
+            self.assertEqual(self.app.cfg_weight_label.cget("text"), raw)
+            call = self._send(text)
+            self.assertAlmostEqual(call["cfg_weight"], float(raw))
+
+    def test_entry_clamps_out_of_range(self):
+        self.app.cfg_weight_entry_var.set("2.5")
+        self.app._on_cfg_weight_entry()
+        self.assertEqual(self.app.cfg_weight.get(), 1.0)
+        self.assertEqual(self.app.cfg_weight_entry_var.get(), "1.00")
+
+        self.app.cfg_weight_entry_var.set("-1.0")
+        self.app._on_cfg_weight_entry()
+        self.assertEqual(self.app.cfg_weight.get(), 0.0)
+        self.assertEqual(self.app.cfg_weight_entry_var.get(), "0.00")
+
+    def test_entry_reverts_invalid_input(self):
+        self.app.cfg_weight.set(0.6)
+        self.app.cfg_weight_entry_var.set("abc")
+        self.app._on_cfg_weight_entry()
+        self.assertAlmostEqual(self.app.cfg_weight.get(), 0.6)
+        self.assertEqual(self.app.cfg_weight_entry_var.get(), "0.60")
+
     def test_drag_slider_flows_to_generate(self):
         # Simulate a user dragging the slider: set() updates the linked var and
         # fires the command callback that refreshes the readout label.
@@ -127,6 +162,8 @@ class TestCfgWeight(unittest.TestCase):
             self.assertEqual(
                 self.app.cfg_weight_label.cget("text"), f"{target:.2f}"
             )
+            # The numeric entry must follow the slider as well.
+            self.assertEqual(self.app.cfg_weight_entry_var.get(), f"{target:.2f}")
             call = self._send(text)
             self.assertAlmostEqual(call["cfg_weight"], target)
 

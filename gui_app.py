@@ -153,6 +153,16 @@ class TTSApp:
             command=self._on_cfg_weight_change,
         )
         self.cfg_weight_scale.pack(side=tk.LEFT, padx=(6, 4))
+        # Direct numeric entry, kept in sync with the slider in both directions.
+        self.cfg_weight_entry_var = tk.StringVar(value="0.50")
+        self.cfg_weight_entry = ttk.Spinbox(
+            cfg_frame, from_=0.0, to=1.0, increment=0.05, width=6,
+            textvariable=self.cfg_weight_entry_var,
+            command=self._on_cfg_weight_entry,
+        )
+        self.cfg_weight_entry.pack(side=tk.LEFT, padx=(0, 4))
+        self.cfg_weight_entry.bind("<Return>", self._on_cfg_weight_entry)
+        self.cfg_weight_entry.bind("<FocusOut>", self._on_cfg_weight_entry)
         self.cfg_weight_label = ttk.Label(cfg_frame, text="0.50", width=5, anchor=tk.W)
         self.cfg_weight_label.pack(side=tk.LEFT)
 
@@ -164,7 +174,25 @@ class TTSApp:
         self.input_text.focus_set()
 
     def _on_cfg_weight_change(self, value):
-        self.cfg_weight_label.config(text=f"{float(value):.2f}")
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return
+        v = max(0.0, min(1.0, v))
+        self.cfg_weight_label.config(text=f"{v:.2f}")
+        self.cfg_weight_entry_var.set(f"{v:.2f}")
+
+    def _on_cfg_weight_entry(self, event=None):
+        raw = self.cfg_weight_entry_var.get().strip()
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            # Revert to the last valid value on non-numeric input.
+            v = self.cfg_weight.get()
+        v = max(0.0, min(1.0, v))
+        self.cfg_weight.set(v)
+        self.cfg_weight_label.config(text=f"{v:.2f}")
+        self.cfg_weight_entry_var.set(f"{v:.2f}")
 
     # ---- Dependency Check & Model Loading ----
 

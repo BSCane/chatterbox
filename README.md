@@ -19,7 +19,7 @@
 - **输出到虚拟麦克风**：将合成语音路由到 VoiceMeeter 虚拟输入，供 QQ 通话等应用使用。
 - **VoiceMeeter 自动识别与连接**：自动探测安装路径、运行状态，支持 basic / banana / potato 各版本。
 - **硬件检测**：自动识别 NVIDIA GPU、CUDA 版本与驱动。
-- **一键自动配置**：测试镜像速度并生成/执行 CUDA 版 PyTorch 安装命令。
+- **一键自动配置**：测试镜像速度，一次性安装 CUDA 版 PyTorch（含匹配的 torchvision）与 chatterbox 全部依赖。
 - **设备切换**：CPU / GPU 切换，含确认与忙状态保护。
 - **性能优化**：T3 模型 float16 加载、降低 CFM 采样步数、根据文本长度动态设置 `max_new_tokens`。
 - **日志系统**：关键节点日志输出到控制台与文件，便于排查问题。
@@ -45,6 +45,8 @@ pip install -e .[mic]
 ```
 
 > GUI 采用懒加载方式，即使尚未安装 torch / chatterbox，程序也能快速启动，并在界面中提示安装或使用「自动配置」。
+>
+> 有 NVIDIA GPU 的用户，可在启动后点击「自动配置」，程序会自动检测 GPU、测试镜像，并一次性安装 CUDA 版 PyTorch（torch / torchaudio / torchvision，版本自动匹配）以及 chatterbox 全部依赖。
 
 ## 快速开始
 
@@ -66,7 +68,7 @@ python gui_app.py
 | 控件 / 按钮 | 说明 |
 | --- | --- |
 | 检测配置 | 检测硬件环境，并在历史记录中输出检测报告 |
-| 自动配置 | 自动检测 GPU、测试镜像、生成并执行 CUDA 版 PyTorch 安装 |
+| 自动配置 | 自动检测 GPU、测试镜像，并安装 CUDA 版 PyTorch（含匹配的 torchvision）与 chatterbox 依赖 |
 | 设备 | 选择 `cpu` 或 `cuda`（切换会重新加载模型） |
 | 麦克风输出 | 开启/关闭将合成语音路由到虚拟麦克风 |
 | CFG 权重 | 滑杆 + 数值输入框，双向同步，范围 `0.0`～`1.0` |

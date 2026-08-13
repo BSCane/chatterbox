@@ -343,11 +343,25 @@ class ChatterboxMultilingualTTS:
         text_tokens = F.pad(text_tokens, (1, 0), value=sot)
         text_tokens = F.pad(text_tokens, (0, 1), value=eot)
 
+        # Size the speech-token budget from the input length so short texts
+        # do not waste sampling steps and long texts are not truncated. The
+        # model is trained with max_speech_tokens / max_text_tokens == 2, so
+        # scale the ceiling by that ratio and clamp to the model's limit.
+        n_text_tokens = text_tokens.shape[-1]
+        max_new_tokens = min(
+            int(
+                n_text_tokens
+                * (self.t3.hp.max_speech_tokens / self.t3.hp.max_text_tokens)
+                + 16  # margin for the stop token / rounding
+            ),
+            self.t3.hp.max_speech_tokens,
+        )
+
         with torch.inference_mode():
             speech_tokens = self.t3.inference(
                 t3_cond=self.conds.t3,
                 text_tokens=text_tokens,
-                max_new_tokens=1000,  # TODO: use the value in config
+                max_new_tokens=max_new_tokens,
                 temperature=temperature,
                 cfg_weight=cfg_weight,
                 repetition_penalty=repetition_penalty,

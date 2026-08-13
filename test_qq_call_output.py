@@ -424,6 +424,7 @@ class TestMicOutputGui(unittest.TestCase):
         self.app.mic_router = None
         self.app.mic_player = None
         self.app.is_synthesizing = False
+        self.app.keep_audio.set(True)
 
     def _wait_until(self, cond, timeout=5.0):
         deadline = time.time() + timeout
@@ -473,6 +474,8 @@ class TestMicOutputGui(unittest.TestCase):
         samples, sr = args
         self.assertEqual(sr, 24000)
         self.assertAlmostEqual(float(np.max(np.abs(samples))), 1.0)
+        # keep_audio defaults to True, but the cleanup callback is still wired.
+        self.assertIsNotNone(kwargs.get("on_finished"))
 
         # model.generate must still carry the fast-path params
         self.assertTrue(self.model.calls)
@@ -491,6 +494,80 @@ class TestMicOutputGui(unittest.TestCase):
         self._wait_until(lambda: len(self.model.calls) >= 1)
         time.sleep(0.1)
         fake_player.play.assert_not_called()
+
+    def test_keep_audio_check_exists_and_default(self):
+        self.assertTrue(hasattr(self.app, "keep_audio_check"))
+        self.assertTrue(self.app.keep_audio.get())
+        self.assertEqual(self.app.keep_audio_check.cget("text"), "保留音频文件")
+
+    def test_on_synth_done_history_messages(self):
+        with mock.patch.object(self.app.input_text, "focus_set"):
+            self.app._on_synth_done("tts_test.wav", keep_audio=True)
+            self.app._on_synth_done("tts_test.wav", keep_audio=False)
+        history = self.app.history_text.get("1.0", tk.END)
+        self.assertIn("已保存：tts_test.wav", history)
+        self.assertIn("已合成（未保留文件）", history)
+
+    def _run_send_with_fake_save(self, tmp_dir, keep_audio, output_to_mic, mic_player):
+        captured = {}
+
+        def fake_save(filepath, wav, sr):
+            p = Path(filepath)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"fake wav")
+            captured["path"] = p
+
+        self.app.keep_audio.set(keep_audio)
+        self.app.output_to_mic.set(output_to_mic)
+        self.app.mic_player = mic_player
+
+        patches = [
+            mock.patch.object(gui_app, "OUTPUT_DIR", Path(tmp_dir)),
+            mock.patch("torchaudio.save", side_effect=fake_save),
+        ]
+        for p in patches:
+            p.start()
+
+        self.app.input_text.delete("1.0", tk.END)
+        self.app.input_text.insert("1.0", "你好世界")
+        self.app._on_send()
+
+        # Patches stay active until the caller finishes waiting on the worker.
+        return captured, patches
+
+    def test_send_not_keeping_deletes_after_playback(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_player = mock.MagicMock()
+            fake_player.is_available = True
+            captured, patches = self._run_send_with_fake_save(
+                tmp, keep_audio=False, output_to_mic=True, mic_player=fake_player
+            )
+            try:
+                self._wait_until(lambda: fake_player.play.called)
+                path = captured["path"]
+                # File must still exist until playback finishes.
+                self.assertTrue(path.exists())
+                on_finished = fake_player.play.call_args.kwargs.get("on_finished")
+                self.assertIsNotNone(on_finished)
+
+                on_finished()
+                self.assertFalse(path.exists())
+            finally:
+                for p in reversed(patches):
+                    p.stop()
+
+    def test_send_not_keeping_without_mic_deletes_immediately(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            captured, patches = self._run_send_with_fake_save(
+                tmp, keep_audio=False, output_to_mic=False, mic_player=None
+            )
+            try:
+                self._wait_until(lambda: "path" in captured and not captured["path"].exists())
+            finally:
+                for p in reversed(patches):
+                    p.stop()
 
 
 if __name__ == "__main__":

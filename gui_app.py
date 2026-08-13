@@ -67,6 +67,7 @@ class TTSApp:
         self.is_synthesizing = False
         self.current_device = tk.StringVar(value="cpu")
         self.cfg_weight = tk.DoubleVar(value=0.5)
+        self.keep_audio = tk.BooleanVar(value=True)
         self.output_to_mic = tk.BooleanVar(value=False)
         self.mic_router = None
         self.mic_player = None
@@ -165,6 +166,12 @@ class TTSApp:
         self.cfg_weight_entry.bind("<FocusOut>", self._on_cfg_weight_entry)
         self.cfg_weight_label = ttk.Label(cfg_frame, text="0.50", width=5, anchor=tk.W)
         self.cfg_weight_label.pack(side=tk.LEFT)
+
+        # Whether to keep each synthesized WAV, or delete it after playback.
+        self.keep_audio_check = ttk.Checkbutton(
+            btn_frame, text="保留音频文件", variable=self.keep_audio
+        )
+        self.keep_audio_check.pack(side=tk.LEFT, padx=(10, 0))
 
         self.send_btn = ttk.Button(
             btn_frame, text="发送", command=self._on_send, state=tk.DISABLED
@@ -557,6 +564,7 @@ class TTSApp:
 
         cfg_weight = self.cfg_weight.get()
         output_to_mic = self.output_to_mic.get()
+        keep_audio = self.keep_audio.get()
         log.info("send: text_len=%d cfg_weight=%.2f text=%.40s", len(text), cfg_weight, text)
         self._append_history("你", text)
         self.input_text.delete("1.0", tk.END)
@@ -578,26 +586,42 @@ class TTSApp:
                 ta.save(str(out_path), wav, self.model.sr)
                 log.info("synthesis: saved to %s (total %.1fs)", out_path.name, time.perf_counter() - t0)
 
+                def _remove_temp():
+                    if keep_audio:
+                        return
+                    try:
+                        out_path.unlink(missing_ok=True)
+                        log.info("temp audio removed: %s", out_path.name)
+                    except OSError as e:
+                        log.warning("failed to remove temp audio %s: %s", out_path.name, e)
+
                 if output_to_mic and self.mic_player is not None:
                     try:
                         from mic_player import wav_to_samples  # lazy import
                         samples = wav_to_samples(wav)
-                        self.mic_player.play(samples, self.model.sr)
+                        # When not keeping the file, delete it once playback ends.
+                        self.mic_player.play(samples, self.model.sr, on_finished=_remove_temp)
                         log.info("mic output: playing %d samples to virtual mic", len(samples))
                     except Exception as e:
                         log.warning("mic output failed: %s", e)
+                        _remove_temp()
+                else:
+                    _remove_temp()
 
-                self.root.after(0, self._on_synth_done, str(out_path))
+                self.root.after(0, self._on_synth_done, str(out_path), keep_audio)
             except Exception as e:
                 log.exception("synthesis failed")
                 self.root.after(0, self._on_synth_error, str(e))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_synth_done(self, path: str):
+    def _on_synth_done(self, path: str, keep_audio: bool):
         self.is_synthesizing = False
         self._set_ui_state(ready=True, status_text="就绪")
-        self._append_history("系统", f"已保存：{Path(path).name}")
+        if keep_audio:
+            self._append_history("系统", f"已保存：{Path(path).name}")
+        else:
+            self._append_history("系统", "已合成（未保留文件）")
         self.input_text.focus_set()
 
     def _on_synth_error(self, error_msg: str):

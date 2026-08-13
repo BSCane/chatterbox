@@ -269,10 +269,8 @@ class T3(nn.Module):
         # In order to use the standard HF generate method, we need to extend some methods to inject our custom logic
         # Note the llama-specific logic. Other tfmr types can be added later.
 
-        self.compiled = False
-
-        # TODO? synchronize the expensive compile function
-        # with self.compile_lock:
+        # Build the HF wrapper once and reuse it across generations to avoid
+        # re-initializing the pretrained-model base class on every call.
         if not self.compiled:
             patched_model = T3HuggingfaceBackend(
                 config=self.cfg,
@@ -301,13 +299,15 @@ class T3(nn.Module):
         # )
 
         device = embeds.device
+        use_cfg = float(cfg_weight) > 0.0
 
         bos_token = torch.tensor([[self.hp.start_speech_token]], dtype=torch.long, device=device)
         bos_embed = self.speech_emb(bos_token)  # shape: (B, 1, embed_dim)
         bos_embed = bos_embed + self.speech_pos_emb.get_fixed_embedding(0)
 
-        # batch_size=2 for CFG
-        bos_embed = torch.cat([bos_embed, bos_embed])
+        if use_cfg:
+            # batch_size=2 for CFG (cond + uncond)
+            bos_embed = torch.cat([bos_embed, bos_embed])
 
         # Combine condition and BOS token for the initial input
         inputs_embeds = torch.cat([embeds, bos_embed], dim=1)
@@ -328,7 +328,7 @@ class T3(nn.Module):
             past_key_values=None,
             use_cache=True,
             output_attentions=False,
-            output_hidden_states=True,
+            output_hidden_states=False,
             return_dict=True,
         )
         # Initialize kv_cache with the full context.
@@ -337,11 +337,14 @@ class T3(nn.Module):
         # ---- Generation Loop using kv_cache ----
         for i in tqdm(range(max_new_tokens), desc="Sampling", dynamic_ncols=True):
             logits_step = output.logits[:, -1, :]
-            # CFG combine  → (1, V)
-            cond   = logits_step[0:1, :]
-            uncond = logits_step[1:2, :]
-            cfg = torch.as_tensor(cfg_weight, device=cond.device, dtype=cond.dtype)
-            logits = cond + cfg * (cond - uncond)
+            if use_cfg:
+                # CFG combine  → (1, V)
+                cond   = logits_step[0:1, :]
+                uncond = logits_step[1:2, :]
+                cfg = torch.as_tensor(cfg_weight, device=cond.device, dtype=cond.dtype)
+                logits = cond + cfg * (cond - uncond)
+            else:
+                logits = logits_step
             
             # Apply repetition penalty
             ids_for_proc = generated_ids[:1, ...]   # batch = 1
@@ -371,15 +374,16 @@ class T3(nn.Module):
             next_token_embed = self.speech_emb(next_token)
             next_token_embed = next_token_embed + self.speech_pos_emb.get_fixed_embedding(i + 1)
 
-            #  For CFG
-            next_token_embed = torch.cat([next_token_embed, next_token_embed])
+            if use_cfg:
+                # Duplicate the token embedding for CFG (cond + uncond).
+                next_token_embed = torch.cat([next_token_embed, next_token_embed])
 
             # Forward pass with only the new token and the cached past.
             output = self.patched_model(
                 inputs_embeds=next_token_embed,
                 past_key_values=past,
                 output_attentions=False,
-                output_hidden_states=True,
+                output_hidden_states=False,
                 return_dict=True,
             )
             # Update the kv_cache.

@@ -42,7 +42,7 @@ log = get_logger("gui")
 
 # ---- Constants ----
 OUTPUT_DIR = Path(__file__).parent / "temp_audio"
-WINDOW_TITLE = "Chatterbox TTS - Chinese"
+WINDOW_TITLE = "Chatterbox TTS - 中文"
 WINDOW_SIZE = "780x560"
 FONT_FAMILY = "Microsoft YaHei"
 
@@ -86,13 +86,13 @@ class TTSApp:
         toolbar = ttk.Frame(self.root, padding=(10, 8))
         toolbar.pack(fill=tk.X)
 
-        self.btn_detect = ttk.Button(toolbar, text="Detect Config", command=self._on_detect)
+        self.btn_detect = ttk.Button(toolbar, text="检测配置", command=self._on_detect)
         self.btn_detect.pack(side=tk.LEFT, padx=(0, 8))
 
-        self.btn_configure = ttk.Button(toolbar, text="Auto Configure", command=self._on_auto_configure)
+        self.btn_configure = ttk.Button(toolbar, text="自动配置", command=self._on_auto_configure)
         self.btn_configure.pack(side=tk.LEFT, padx=(0, 16))
 
-        ttk.Label(toolbar, text="Device:").pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Label(toolbar, text="设备：").pack(side=tk.LEFT, padx=(0, 4))
         self.device_combo = ttk.Combobox(
             toolbar, textvariable=self.current_device,
             values=["cpu", "cuda"], state="readonly", width=8
@@ -101,23 +101,23 @@ class TTSApp:
         self.device_combo.bind("<<ComboboxSelected>>", self._on_device_switch)
 
         self.btn_mic = ttk.Button(
-            toolbar, text="Mic Output: OFF", command=self._on_toggle_mic
+            toolbar, text="麦克风输出：关", command=self._on_toggle_mic
         )
         self.btn_mic.pack(side=tk.LEFT, padx=(16, 0))
 
         # Dependency status label
-        self.dep_label = ttk.Label(toolbar, text="Deps: checking...", foreground="gray")
+        self.dep_label = ttk.Label(toolbar, text="依赖：检查中...", foreground="gray")
         self.dep_label.pack(side=tk.RIGHT)
 
         # ── Status bar ──
         status_frame = ttk.Frame(self.root, padding=(10, 4))
         status_frame.pack(fill=tk.X)
-        self.status_label = ttk.Label(status_frame, text="Initializing...", foreground="gray")
+        self.status_label = ttk.Label(status_frame, text="初始化中...", foreground="gray")
         self.status_label.pack(anchor=tk.W)
         self.progress = ttk.Progressbar(status_frame, mode="indeterminate")
 
         # ── History area ──
-        history_frame = ttk.LabelFrame(self.root, text="History", padding=(10, 5))
+        history_frame = ttk.LabelFrame(self.root, text="历史记录", padding=(10, 5))
         history_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(5, 0))
         self.history_text = tk.Text(
             history_frame, height=12, wrap=tk.WORD, state=tk.DISABLED,
@@ -129,7 +129,7 @@ class TTSApp:
         history_scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
         # ── Input area ──
-        input_frame = ttk.LabelFrame(self.root, text="Input Text", padding=(10, 5))
+        input_frame = ttk.LabelFrame(self.root, text="输入文本", padding=(10, 5))
         input_frame.pack(fill=tk.X, padx=10, pady=5, side=tk.BOTTOM)
         self.input_text = tk.Text(
             input_frame, height=4, wrap=tk.WORD,
@@ -146,7 +146,7 @@ class TTSApp:
         # Classifier-free guidance (cfg_weight) slider for voice quality control.
         cfg_frame = ttk.Frame(btn_frame)
         cfg_frame.pack(side=tk.LEFT)
-        ttk.Label(cfg_frame, text="CFG weight:").pack(side=tk.LEFT)
+        ttk.Label(cfg_frame, text="CFG 权重：").pack(side=tk.LEFT)
         self.cfg_weight_scale = ttk.Scale(
             cfg_frame, from_=0.0, to=1.0, variable=self.cfg_weight,
             orient=tk.HORIZONTAL, length=160,
@@ -167,7 +167,7 @@ class TTSApp:
         self.cfg_weight_label.pack(side=tk.LEFT)
 
         self.send_btn = ttk.Button(
-            btn_frame, text="Send", command=self._on_send, state=tk.DISABLED
+            btn_frame, text="发送", command=self._on_send, state=tk.DISABLED
         )
         self.send_btn.pack(side=tk.RIGHT, ipadx=20)
 
@@ -204,15 +204,15 @@ class TTSApp:
         log.info("deps: torch=%s chatterbox=%s cuda=%s", torch_ok, cb_ok, cuda_ok)
 
         if torch_ok and cb_ok:
-            self.dep_label.configure(text="Deps: OK", foreground="green")
+            self.dep_label.configure(text="依赖：正常", foreground="green")
             self._detect_and_decide_device()
             self._load_model()
         elif torch_ok:
-            self.dep_label.configure(text="Deps: chatterbox missing", foreground="orange")
-            self._append_history("System", "chatterbox not found. Please install: pip install -e .\n")
+            self.dep_label.configure(text="依赖：缺少 chatterbox", foreground="orange")
+            self._append_history("系统", "未找到 chatterbox。请安装：pip install -e .\n")
         else:
-            self.dep_label.configure(text="Deps: torch missing", foreground="red")
-            self._append_history("System", "PyTorch not installed. Click 'Auto Configure' to set up.\n")
+            self.dep_label.configure(text="依赖：缺少 torch", foreground="red")
+            self._append_history("系统", "未安装 PyTorch。请点击「自动配置」进行设置。\n")
 
     def _detect_and_decide_device(self):
         """Detect GPU and set current_device."""
@@ -222,11 +222,11 @@ class TTSApp:
                 self.current_device.set("cuda")
                 name = torch.cuda.get_device_name(0)
                 log.info("device detected: cuda (%s)", name)
-                self._append_history("System", f"GPU detected: {name}\n")
+                self._append_history("系统", f"检测到 GPU：{name}\n")
             else:
                 self.current_device.set("cpu")
                 log.info("device detected: cpu (cuda not available)")
-                self._append_history("System", "No CUDA GPU found, using CPU.\n")
+                self._append_history("系统", "未检测到 CUDA GPU，使用 CPU。\n")
         except ImportError:
             log.info("device detected: cpu (torch not installed)")
             self.current_device.set("cpu")
@@ -269,60 +269,60 @@ class TTSApp:
     def _on_model_loaded(self, device: str):
         self.is_loading = False
         self.model_device = device
-        self._set_ui_state(ready=True, status_text=f"Ready (device: {device})")
-        self._append_history("System", f"Model loaded on {device}.\n")
+        self._set_ui_state(ready=True, status_text=f"就绪（设备：{device}）")
+        self._append_history("系统", f"模型已加载到 {device}。\n")
 
     def _on_model_error(self, error_msg: str):
         self.is_loading = False
-        self._set_ui_state(ready=False, status_text="Error loading model")
-        self._append_history("System", f"ERROR: {error_msg}")
-        messagebox.showerror("Model Error", f"Failed to load model:\n{error_msg}")
+        self._set_ui_state(ready=False, status_text="模型加载出错")
+        self._append_history("系统", f"错误：{error_msg}")
+        messagebox.showerror("模型错误", f"模型加载失败：\n{error_msg}")
 
     # ---- Toolbar Actions ----
 
     def _on_detect(self):
         """Detect Config button: show hardware report in history."""
         log.info("toolbar: Detect Config clicked")
-        self._append_history("System", "Detecting hardware...\n")
+        self._append_history("系统", "正在检测硬件...\n")
         t0 = time.perf_counter()
         info = detect_hardware()
         log.debug("hardware detection took %.2fs", time.perf_counter() - t0)
         report = format_detection_report(info)
-        self._append_history("System", report)
+        self._append_history("系统", report)
 
     def _on_auto_configure(self):
         """Auto Configure button: detect hardware, test mirrors, install CUDA torch."""
         log.info("toolbar: Auto Configure clicked")
-        self._append_history("System", "Starting auto-configuration...\n")
+        self._append_history("系统", "开始自动配置...\n")
 
         def _worker():
             # Step 1: Detect hardware
             log.debug("auto-config step 1/4: hardware detection")
-            self.root.after(0, self._append_history, "System", "Step 1/4: Detecting hardware...")
+            self.root.after(0, self._append_history, "系统", "步骤 1/4：正在检测硬件...")
             info = detect_hardware()
             cuda_driver = info.get("cuda_driver_ver", "N/A")
             if cuda_driver in ("N/A", "Unknown"):
                 log.warning("auto-config: no GPU detected, aborting")
-                self.root.after(0, self._append_history, "System",
-                               "No NVIDIA GPU detected. Cannot install CUDA PyTorch.\n")
-                self.root.after(0, messagebox.showinfo, "No GPU", "Your system does not have an NVIDIA GPU.\nCPU mode will be used.")
+                self.root.after(0, self._append_history, "系统",
+                               "未检测到 NVIDIA GPU，无法安装 CUDA 版 PyTorch。\n")
+                self.root.after(0, messagebox.showinfo, "无 GPU", "您的系统没有 NVIDIA GPU。\n将使用 CPU 模式。")
                 return
 
             torch_ver = get_required_torch_version()
             suffix = resolve_pytorch_cuda_suffix(cuda_driver, torch_ver)
             log.info("auto-config: driver=%s torch=%s suffix=cu%s", cuda_driver, torch_ver, suffix)
-            self.root.after(0, self._append_history, "System",
-                           f"  GPU: {info.get('gpu_name')}, Driver: {cuda_driver}\n"
-                           f"  CUDA suffix: cu{suffix} (torch {torch_ver})\n")
+            self.root.after(0, self._append_history, "系统",
+                           f"  GPU：{info.get('gpu_name')}，驱动：{cuda_driver}\n"
+                           f"  CUDA 后缀：cu{suffix}（torch {torch_ver}）\n")
 
             # Step 2: Test mirrors
             log.debug("auto-config step 2/4: mirror testing")
-            self.root.after(0, self._append_history, "System", "Step 2/4: Testing mirror speeds...")
+            self.root.after(0, self._append_history, "系统", "步骤 2/4：正在测试镜像速度...")
             mirror_logs = []
 
             def _log(msg):
                 mirror_logs.append(msg)
-                self.root.after(0, self._append_history, "System", f"  {msg}")
+                self.root.after(0, self._append_history, "系统", f"  {msg}")
 
             try:
                 best_name, best_url, pt_url = find_best_mirrors(
@@ -336,7 +336,7 @@ class TTSApp:
 
             # Step 3: Generate install command
             log.debug("auto-config step 3/4: generating install command")
-            self.root.after(0, self._append_history, "System", "\nStep 3/4: Preparing install command...")
+            self.root.after(0, self._append_history, "系统", "\n步骤 3/4：正在准备安装命令...")
             force = info["torch_installed"] and not info["torch_cuda_available"]
             cmd = get_install_command(
                 python_exe=sys.executable,
@@ -346,8 +346,8 @@ class TTSApp:
                 force_reinstall=force,
             )
             log.info("auto-config: install cmd length=%d force=%s", len(cmd), force)
-            self.root.after(0, self._append_history, "System",
-                           f"  Mirror: {best_name}\n  Command: {cmd[:120]}...\n")
+            self.root.after(0, self._append_history, "系统",
+                           f"  镜像：{best_name}\n  命令：{cmd[:120]}...\n")
 
             # Step 4: Ask user and install
             self.root.after(0, self._prompt_install, cmd, force, best_name, cuda_driver)
@@ -358,19 +358,19 @@ class TTSApp:
         """Show confirmation dialog, then start pip install if confirmed."""
         log.info("prompt_install: showing askyesno dialog (force=%s mirror=%s)", force, mirror)
         msg = (
-            f"CUDA Driver: {driver}\n"
-            f"Mirror: {mirror}\n"
-            f"{'Will replace CPU PyTorch with CUDA version.' if force else 'Will install CUDA PyTorch.'}\n\n"
-            f"This may take a while (~2.5 GB download). Proceed?"
+            f"CUDA 驱动：{driver}\n"
+            f"镜像：{mirror}\n"
+            f"{'将用 CUDA 版替换 CPU 版 PyTorch。' if force else '将安装 CUDA 版 PyTorch。'}\n\n"
+            f"可能需要较长时间（约 2.5 GB 下载）。是否继续？"
         )
-        ok = messagebox.askyesno("Install CUDA PyTorch?", msg)
+        ok = messagebox.askyesno("安装 CUDA 版 PyTorch？", msg)
         if not ok:
             log.info("prompt_install: user cancelled")
-            self._append_history("System", "Installation cancelled by user.\n")
+            self._append_history("系统", "用户取消了安装。\n")
             return
 
         log.info("prompt_install: user confirmed — starting pip install")
-        self._append_history("System", f"Running: pip install ...\n")
+        self._append_history("系统", "正在运行：pip install ...\n")
         self._set_ui_state(loading=True)
 
         def _on_line(line):
@@ -386,9 +386,9 @@ class TTSApp:
     def _on_configure_done(self, code: int, elapsed: float):
         """Called when pip install completes."""
         log.info("pip install done: exit_code=%d elapsed=%.1fs", code, elapsed)
-        self._set_ui_state(ready=False, status_text="Checking...")
+        self._set_ui_state(ready=False, status_text="检查中...")
         if code == 0:
-            self._append_history("System", f"Installation completed ({elapsed:.0f}s).\n")
+            self._append_history("系统", f"安装完成（{elapsed:.0f} 秒）。\n")
             # Re-check CUDA
             try:
                 import importlib
@@ -397,17 +397,17 @@ class TTSApp:
                 if torch.cuda.is_available():
                     log.info("CUDA now available after install — switching to GPU")
                     self.current_device.set("cuda")
-                    self._append_history("System", "CUDA is now available! Switching to GPU.\n")
+                    self._append_history("系统", "CUDA 现在可用了！正在切换到 GPU。\n")
                     self._load_model()
                 else:
                     log.warning("CUDA still unavailable after install")
-                    self._append_history("System", "Still no CUDA available. Restart may be needed.\n")
+                    self._append_history("系统", "仍无 CUDA 可用，可能需要重启。\n")
             except Exception as e:
                 log.warning("re-check torch after install failed: %s", e)
-                self._append_history("System", "Could not re-check torch. Restart recommended.\n")
+                self._append_history("系统", "无法重新检测 torch，建议重启。\n")
         else:
             log.error("pip install failed: exit_code=%d", code)
-        self.status_label.configure(text="Ready")
+        self.status_label.configure(text="就绪")
 
     def _on_device_switch(self, event):
         """Handle device dropdown selection."""
@@ -426,23 +426,23 @@ class TTSApp:
         if new_device == "cuda":
             if not is_torch_cuda_available():
                 log.warning("device switch: GPU requested but CUDA unavailable")
-                messagebox.showinfo("GPU Unavailable",
-                                   "CUDA is not available. Please run Auto Configure first.")
+                messagebox.showinfo("GPU 不可用",
+                                   "CUDA 不可用，请先运行「自动配置」。")
                 self.current_device.set("cpu")
                 return
 
         # Model loading in progress — block
         if self.is_loading:
             log.warning("device switch: blocked — model is loading")
-            messagebox.showwarning("Busy", "Model is currently loading. Please wait.")
+            messagebox.showwarning("忙碌", "模型正在加载，请稍候。")
             self.current_device.set(current_actual)
             return
 
         # Ask for confirmation
         ok = messagebox.askyesno(
-            "Switch Device",
-            f"Switch device to {new_device}?\n\n"
-            f"This will reload the model (~2-5 min on CPU, ~1 min on GPU)."
+            "切换设备",
+            f"切换到设备 {new_device}？\n\n"
+            f"这将重新加载模型（CPU 约 2-5 分钟，GPU 约 1 分钟）。"
         )
         if not ok:
             log.info("device switch: user cancelled")
@@ -453,7 +453,7 @@ class TTSApp:
         log.info("device switch: confirmed — reloading model on %s", new_device)
         self.model = None
         self.model_device = None
-        self._append_history("System", f"Switching device to {new_device}...\n")
+        self._append_history("系统", f"正在切换到设备 {new_device}...\n")
         self._load_model()
 
     # ---- Mic Output (route TTS to virtual microphone) ----
@@ -477,8 +477,8 @@ class TTSApp:
             from mic_player import MicPlayer  # lazy import
         except ImportError as e:
             log.warning("mic output: missing dependencies — %s", e)
-            self._append_history("System", "Mic output unavailable: missing deps (pycaw/voicemeeterlib/sounddevice).\n")
-            messagebox.showwarning("Mic Output", "Missing dependencies. Run: pip install -e .[mic]")
+            self._append_history("系统", "麦克风输出不可用：缺少依赖（pycaw/voicemeeterlib/sounddevice）。\n")
+            messagebox.showwarning("麦克风输出", "缺少依赖。请运行：pip install -e .[mic]")
             return
 
         if self.mic_router is None:
@@ -490,19 +490,19 @@ class TTSApp:
             exe = find_voicemeeter_exe()
             running = is_voicemeeter_running()
             if exe is None:
-                msg = "VoiceMeeter was not found. Please install VoiceMeeter first."
+                msg = "未找到 VoiceMeeter，请先安装 VoiceMeeter。"
             elif not running:
-                msg = "VoiceMeeter is installed but not running (auto-start failed). Please start it manually."
+                msg = "已安装 VoiceMeeter 但未运行（自动启动失败），请手动启动。"
             else:
-                msg = "VoiceMeeter is running but could not be connected."
-            self._append_history("System", msg + "\n")
-            messagebox.showwarning("Mic Output", msg)
+                msg = "VoiceMeeter 正在运行但无法连接。"
+            self._append_history("系统", msg + "\n")
+            messagebox.showwarning("麦克风输出", msg)
             return
 
         if not self.mic_player.is_available:
-            self._append_history("System", "VoiceMeeter VAIO input device not found.\n")
+            self._append_history("系统", "未找到 VoiceMeeter VAIO 输入设备。\n")
             self.mic_router.disconnect()
-            messagebox.showerror("Mic Output", "VoiceMeeter VAIO input device not found.")
+            messagebox.showerror("麦克风输出", "未找到 VoiceMeeter VAIO 输入设备。")
             return
 
         try:
@@ -510,19 +510,19 @@ class TTSApp:
             self.mic_router.save_snapshot(snap)
             self.mic_router.enable_tts_to_mic()
         except AudioRouterError as e:
-            self._append_history("System", f"Mic routing failed: {e}\n")
+            self._append_history("系统", f"麦克风路由失败：{e}\n")
             self.mic_router.disconnect()
-            messagebox.showerror("Mic Output", str(e))
+            messagebox.showerror("麦克风输出", str(e))
             return
 
         self.output_to_mic.set(True)
-        self.btn_mic.configure(text="Mic Output: ON")
-        self._append_history("System", "Mic output enabled. Set QQ microphone to 'VoiceMeeter Out B1'.\n")
+        self.btn_mic.configure(text="麦克风输出：开")
+        self._append_history("系统", "麦克风输出已开启。请将 QQ 的麦克风设置为「VoiceMeeter Out B1」。\n")
 
     def _disable_mic_output(self):
         log.info("mic output: disabling")
         self.output_to_mic.set(False)
-        self.btn_mic.configure(text="Mic Output: OFF")
+        self.btn_mic.configure(text="麦克风输出：关")
         if self.mic_player is not None:
             self.mic_player.stop()
         if self.mic_router is not None:
@@ -531,7 +531,7 @@ class TTSApp:
                 self.mic_router.restore(snap)
             self.mic_router.clear_snapshot()
             self.mic_router.disconnect()
-        self._append_history("System", "Mic output disabled.\n")
+        self._append_history("系统", "麦克风输出已关闭。\n")
 
     def _on_close(self):
         """Restore audio routing (if enabled) before closing the window."""
@@ -547,22 +547,22 @@ class TTSApp:
             return
         if self.is_synthesizing:
             log.warning("send blocked: already synthesizing")
-            messagebox.showwarning("Busy", "Still processing previous request.")
+            messagebox.showwarning("忙碌", "仍在处理上一个请求。")
             return
         if self.is_loading or self.model is None:
             log.warning("send blocked: model not ready (loading=%s, model=%s)",
                        self.is_loading, self.model is not None)
-            messagebox.showwarning("Busy", "Model is still loading.")
+            messagebox.showwarning("忙碌", "模型仍在加载。")
             return
 
         cfg_weight = self.cfg_weight.get()
         output_to_mic = self.output_to_mic.get()
         log.info("send: text_len=%d cfg_weight=%.2f text=%.40s", len(text), cfg_weight, text)
-        self._append_history("You", text)
+        self._append_history("你", text)
         self.input_text.delete("1.0", tk.END)
         self.is_synthesizing = True
-        self._set_ui_state(synthesizing=True, status_text=f"Synthesizing: {text[:30]}...")
-        self._append_history("System", "Synthesizing...")
+        self._set_ui_state(synthesizing=True, status_text=f"正在合成：{text[:30]}...")
+        self._append_history("系统", "正在合成...")
 
         def _worker():
             t0 = time.perf_counter()
@@ -596,15 +596,15 @@ class TTSApp:
 
     def _on_synth_done(self, path: str):
         self.is_synthesizing = False
-        self._set_ui_state(ready=True, status_text="Ready")
-        self._append_history("System", f"Saved: {Path(path).name}")
+        self._set_ui_state(ready=True, status_text="就绪")
+        self._append_history("系统", f"已保存：{Path(path).name}")
         self.input_text.focus_set()
 
     def _on_synth_error(self, error_msg: str):
         self.is_synthesizing = False
-        self._set_ui_state(ready=True, status_text="Error during synthesis")
-        self._append_history("System", f"Error: {error_msg}")
-        messagebox.showerror("Synthesis Error", error_msg)
+        self._set_ui_state(ready=True, status_text="合成过程中出错")
+        self._append_history("系统", f"错误：{error_msg}")
+        messagebox.showerror("合成错误", error_msg)
 
     # ---- Helpers ----
 

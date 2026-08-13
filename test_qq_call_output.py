@@ -444,7 +444,7 @@ class TestMicOutputGui(unittest.TestCase):
         # Enable
         self.app._on_toggle_mic()
         self.assertTrue(self.app.output_to_mic.get())
-        self.assertEqual(self.app.btn_mic.cget("text"), "Mic Output: ON")
+        self.assertEqual(self.app.btn_mic.cget("text"), "麦克风输出：开")
         fake_router.connect.assert_called_once()
         fake_router.capture.assert_called_once()
         fake_router.save_snapshot.assert_called_once()
@@ -453,7 +453,7 @@ class TestMicOutputGui(unittest.TestCase):
         # Disable
         self.app._on_toggle_mic()
         self.assertFalse(self.app.output_to_mic.get())
-        self.assertEqual(self.app.btn_mic.cget("text"), "Mic Output: OFF")
+        self.assertEqual(self.app.btn_mic.cget("text"), "麦克风输出：关")
         fake_player.stop.assert_called_once()
         fake_router.restore.assert_called_once()
         fake_router.disconnect.assert_called_once()

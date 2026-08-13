@@ -16,6 +16,7 @@ from .models.s3gen import S3GEN_SR, S3Gen
 from .models.tokenizers import MTLTokenizer
 from .models.voice_encoder import VoiceEncoder
 from .models.t3.modules.cond_enc import T3Cond
+from .token_budget import compute_max_new_tokens
 
 
 REPO_ID = "ResembleAI/chatterbox"
@@ -344,17 +345,11 @@ class ChatterboxMultilingualTTS:
         text_tokens = F.pad(text_tokens, (0, 1), value=eot)
 
         # Size the speech-token budget from the input length so short texts
-        # do not waste sampling steps and long texts are not truncated. The
-        # model is trained with max_speech_tokens / max_text_tokens == 2, so
-        # scale the ceiling by that ratio and clamp to the model's limit.
-        n_text_tokens = text_tokens.shape[-1]
-        max_new_tokens = min(
-            int(
-                n_text_tokens
-                * (self.t3.hp.max_speech_tokens / self.t3.hp.max_text_tokens)
-                + 16  # margin for the stop token / rounding
-            ),
-            self.t3.hp.max_speech_tokens,
+        # do not waste sampling steps and long texts are not truncated.
+        max_new_tokens = compute_max_new_tokens(
+            n_text_tokens=text_tokens.shape[-1],
+            max_speech_tokens=self.t3.hp.max_speech_tokens,
+            max_text_tokens=self.t3.hp.max_text_tokens,
         )
 
         with torch.inference_mode():

@@ -1,237 +1,131 @@
-![Chatterbox Multilingual Image](./Chatterbox-Multilingual.png)
+# Chatterbox TTS 中文 GUI（本分支）
 
+本分支在 [Resemble AI 的 Chatterbox](https://github.com/resemble-ai/chatterbox) 多语言语音合成（TTS）模型基础上，增加了一个面向中文用户的**图形界面（GUI）**，并扩展了**输出到虚拟麦克风（QQ 通话等）**等实用功能。
 
-# Chatterbox TTS
+> 当前分支为 `feature`，版本 `0.1.7`，属于开发中的预发布版本（尚无正式 release / tag）。
 
-[![Alt Text](https://img.shields.io/badge/listen-demo_samples-blue)](https://resemble-ai.github.io/chatterbox_demopage/)
-[![Alt Text](https://huggingface.co/datasets/huggingface/badges/resolve/main/open-in-hf-spaces-sm.svg)](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS)
-[![Alt Text](https://static-public.podonos.com/badges/insight-on-pdns-sm-dark.svg)](https://podonos.com/resembleai/chatterbox)
-[![Discord](https://img.shields.io/discord/1377773249798344776?label=join%20discord&logo=discord&style=flat)](https://discord.gg/rJq9cRJBJ6)
+## 与上游项目的关系
 
-*Made with ♥️ by* <a href="https://resemble.ai" target="_blank"><img width="100" alt="resemble-logo-horizontal" src="https://github.com/user-attachments/assets/35cf756b-3506-4943-9c72-c05ddfa4e525" /></a>
+- 上游：[resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox)，提供 Chatterbox Multilingual V3 / Turbo / Nano 等模型。
+- 本分支：保留上游模型能力，在其上新增了 GUI、设备检测、自动配置、麦克风输出等面向实际使用的功能。
+- 模型的使用说明、支持的 23+ 种语言、模型动物园（Model Zoo）、引用方式等，请参考上游仓库 README。
 
-**Chatterbox** is a family of state-of-the-art, open-source text-to-speech models by Resemble AI.
+## 主要特性
 
-## Latest Release: Chatterbox Multilingual V3
+- **中文图形界面**：基于 Tkinter，全部交互文案已本地化为中文。
+- **文本合成**：输入文本一键合成，历史记录实时显示。
+- **CFG 权重调节**：滑杆与数值输入框双向同步，可直接输入 `0.0`～`1.0` 的精确值。
+- **音频文件保留策略**：可勾选「保留音频文件」；不勾选时作为临时文件，在麦克风播放完成后自动删除。
+- **输出到虚拟麦克风**：将合成语音路由到 VoiceMeeter 虚拟输入，供 QQ 通话等应用使用。
+- **VoiceMeeter 自动识别与连接**：自动探测安装路径、运行状态，支持 basic / banana / potato 各版本。
+- **硬件检测**：自动识别 NVIDIA GPU、CUDA 版本与驱动。
+- **一键自动配置**：测试镜像速度并生成/执行 CUDA 版 PyTorch 安装命令。
+- **设备切换**：CPU / GPU 切换，含确认与忙状态保护。
+- **性能优化**：T3 模型 float16 加载、降低 CFM 采样步数、根据文本长度动态设置 `max_new_tokens`。
+- **日志系统**：关键节点日志输出到控制台与文件，便于排查问题。
 
-**Chatterbox Multilingual V3** is the latest general-purpose multilingual TTS model in the Chatterbox family. It keeps the same 0.5B model size while improving speaker similarity, reducing hallucinations, and producing more natural, conversational speech across languages.
+## 环境要求
 
-V3 is designed for broad language coverage like V2, but with stronger stability and more expressive generation. It is the recommended multilingual model for users who want one voice cloning model that works across many languages.
+- Python 3.10 及以上
+- Windows（麦克风输出功能依赖 VoiceMeeter，仅支持 Windows）
+- [VoiceMeeter](https://vb-audio.com/Voicemeeter/)（可选，用于 QQ 通话等麦克风输出）
 
-Alongside V3, we are releasing the **Single Language Pack**: dedicated finetunes for priority languages where tighter quality control, stronger language-specific behavior, and more specialized speech generation are valuable.
+## 安装
 
-- **Broad Multilingual Coverage:** Designed as the main general-purpose multilingual Chatterbox model, supporting wide language coverage similar to V2.
-- **Single Language Pack:** Dedicated single-language models provide stronger specialization and quality control where language- and regional-dialect-specific performance matters most.
-- **More Consistent Speaker Similarity:** Improves voice identity and accent preservation across languages, making cross-language voice cloning more stable and reliable.
-- **Reduced Hallucination:** V3 is optimized to reduce unwanted continuation, repetition, and off-prompt speech, especially in cases where earlier multilingual models were less stable.
+安装核心依赖：
 
-For low-latency English voice agents, **Chatterbox-Turbo** is our most efficient model. Built on a streamlined 350M parameter architecture, **Turbo** delivers high-quality speech with less compute and VRAM than our previous models. We have also distilled the speech-token-to-mel decoder, previously a bottleneck, reducing generation from 10 steps to just **one**, while retaining high-fidelity audio output.
-
-**Paralinguistic tags** are now native to the Turbo model, allowing you to use `[cough]`, `[laugh]`, `[chuckle]`, and more to add distinct realism. While Turbo was built primarily for low-latency voice agents, it excels at narration and creative workflows.
-
-For the most resource-constrained deployments, **Chatterbox-Nano** shares Turbo's architecture in an even smaller 110M parameter package. It targets on-device and CPU inference — running **3x faster than realtime on 8 CPU cores** — while keeping the same single-step decoder and native paralinguistic tag support. Nano is the recommended model when memory and latency budgets are tightest.
-
-If you like the model but need to scale or tune it for higher accuracy, check out our competitively priced TTS service (<a href="https://resemble.ai">link</a>). It delivers reliable performance with ultra-low latency of sub 200ms—ideal for production use in agents, applications, or interactive media.
-
-<img width="1200" height="600" alt="Podonos Turbo Eval" src="https://storage.googleapis.com/chatterbox-demo-samples/turbo/podonos_turbo.png" />
-
-### ⚡ Model Zoo
-
-Choose the right model for your application.
-
-| Model                                                                                                           | Size | Languages | Key Features                                            | Best For                                     | 🤗                                                                  | Examples |
-|:----------------------------------------------------------------------------------------------------------------| :--- | :--- |:--------------------------------------------------------|:---------------------------------------------|:--------------------------------------------------------------------------| :--- |
-| **Chatterbox-Turbo**                                                                                            | **350M** | **English** | Paralinguistic Tags (`[laugh]`), Lower Compute and VRAM | Zero-shot voice agents,  Production          | [Demo](https://huggingface.co/spaces/ResembleAI/chatterbox-turbo-demo)        | [Listen](https://resemble-ai.github.io/chatterbox_turbo_demopage/) |
-| **Chatterbox-Nano**                                                                                             | **110M** | **English** | Same architecture as Turbo, Paralinguistic Tags, Runs on CPU (3x realtime on 8 cores) | On-device / CPU inference, tight latency & memory budgets | [Model](https://huggingface.co/ResembleAI/chatterbox-nano)        | — |
-| **Chatterbox-Multilingual V3** [(Language list)](#supported-languages)                                          | **500M** | **23+** | Improved speaker similarity, reduced hallucinations, more natural multilingual speech | Global applications, localization, cross-language voice cloning | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS) | [Listen](https://resemble-ai.github.io/chatterbox_demopage/) |
-| **Single Language Pack** [(Models)](#single-language-pack)                                                      | 500M each | 6 dedicated finetunes | Language- and region-specific quality control           | Priority languages and dialect-sensitive applications | [Models](#single-language-pack) | [Demos](#single-language-pack) |
-| Chatterbox [(Tips and Tricks)](#original-chatterbox-tips)                                                       | 500M | English | CFG & Exaggeration tuning                               | General zero-shot TTS with creative controls | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox)              | [Listen](https://resemble-ai.github.io/chatterbox_demopage/) |
-
-## Installation
 ```shell
-pip install chatterbox-tts
-```
-
-Alternatively, you can install from source:
-```shell
-# conda create -yn chatterbox python=3.11
-# conda activate chatterbox
-
-git clone https://github.com/resemble-ai/chatterbox.git
-cd chatterbox
 pip install -e .
 ```
-We developed and tested Chatterbox on Python 3.11 on Debian 11 OS; the versions of the dependencies are pinned in `pyproject.toml` to ensure consistency. You can modify the code or dependencies in this installation mode.
 
-## Usage
+如需使用「麦克风输出」功能，额外安装麦克风相关依赖：
 
-##### Chatterbox-Turbo
-
-```python
-import torchaudio as ta
-import torch
-from chatterbox.tts_turbo import ChatterboxTurboTTS
-
-# Load the Turbo model
-model = ChatterboxTurboTTS.from_pretrained(device="cuda")
-
-# Generate with Paralinguistic Tags
-text = "Hi there, Sarah here from MochaFone calling you back [chuckle], have you got one minute to chat about the billing issue?"
-
-# Generate audio (requires a reference clip for voice cloning)
-wav = model.generate(text, audio_prompt_path="your_10s_ref_clip.wav")
-
-ta.save("test-turbo.wav", wav, model.sr)
+```shell
+pip install -e .[mic]
 ```
 
-##### Chatterbox-Nano
+> GUI 采用懒加载方式，即使尚未安装 torch / chatterbox，程序也能快速启动，并在界面中提示安装或使用「自动配置」。
 
-Nano shares Turbo's architecture and is loaded through the same `ChatterboxTurboTTS` class by passing `nano=True`:
+## 快速开始
 
-```python
-import torchaudio as ta
-import torch
-from chatterbox.tts_turbo import ChatterboxTurboTTS
+启动图形界面：
 
-# Load the Nano model (also runs on CPU: device="cpu")
-model = ChatterboxTurboTTS.from_pretrained(device="cuda", nano=True)
-
-# Generate with Paralinguistic Tags
-text = "Hi there, Sarah here from MochaFone calling you back [chuckle], have you got one minute to chat about the billing issue?"
-
-# Generate audio (requires a reference clip for voice cloning)
-wav = model.generate(text, audio_prompt_path="your_10s_ref_clip.wav")
-
-ta.save("test-nano.wav", wav, model.sr)
+```shell
+python gui_app.py
 ```
 
-##### Chatterbox and Chatterbox-Multilingual
+启动后依次操作即可：
 
-```python
+1. 在「输入文本」框中输入中文文本；
+2. 可选：通过滑杆或数值输入框调节 CFG 权重；
+3. 可选：勾选或取消「保留音频文件」；
+4. 点击「发送」开始合成，完成后在「历史记录」中查看结果。
 
-import torchaudio as ta
-from chatterbox.tts import ChatterboxTTS
-from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+## GUI 功能说明
 
-device = "cuda"  # or "cpu" / "mps"
+| 控件 / 按钮 | 说明 |
+| --- | --- |
+| 检测配置 | 检测硬件环境，并在历史记录中输出检测报告 |
+| 自动配置 | 自动检测 GPU、测试镜像、生成并执行 CUDA 版 PyTorch 安装 |
+| 设备 | 选择 `cpu` 或 `cuda`（切换会重新加载模型） |
+| 麦克风输出 | 开启/关闭将合成语音路由到虚拟麦克风 |
+| CFG 权重 | 滑杆 + 数值输入框，双向同步，范围 `0.0`～`1.0` |
+| 保留音频文件 | 勾选则保存合成音频，取消则作为临时文件播放后删除 |
+| 发送 | 开始合成当前输入文本 |
 
-# English example
-model = ChatterboxTTS.from_pretrained(device=device)
+## 音频文件保留策略
 
-text = "Ezreal and Jinx teamed up with Ahri, Yasuo, and Teemo to take down the enemy's Nexus in an epic late-game pentakill."
-wav = model.generate(text)
-ta.save("test-english.wav", wav, model.sr)
+- **勾选「保留音频文件」**（默认）：合成结果保存到 `temp_audio/` 目录。
+- **取消勾选**：合成结果作为临时文件：
+  - 若开启了「麦克风输出」，在**播放完成后**自动删除；
+  - 若未开启麦克风输出，合成完成后立即删除；
+  - 播放失败时也会立即删除。
 
-# Multilingual V3 examples
-multilingual_model = ChatterboxMultilingualTTS.from_pretrained(device=device, t3_model="v3")
-# To use the legacy V2 multilingual checkpoint, omit t3_model or pass t3_model="v2".
+## 麦克风输出（QQ 通话）
 
-french_text = "Bonjour, comment ça va? Ceci est le modèle de synthèse vocale multilingue Chatterbox, il prend en charge 23 langues."
-wav_french = multilingual_model.generate(french_text, language_id="fr")
-ta.save("test-french.wav", wav_french, multilingual_model.sr)
+使用前需安装并运行 [VoiceMeeter](https://vb-audio.com/Voicemeeter/)。
 
-chinese_text = "你好，今天天气真不错，希望你有一个愉快的周末。"
-wav_chinese = multilingual_model.generate(chinese_text, language_id="zh")
-ta.save("test-chinese.wav", wav_chinese, multilingual_model.sr)
+操作步骤：
 
-# If you want to synthesize with a different voice, specify the audio prompt
-AUDIO_PROMPT_PATH = "YOUR_FILE.wav"
-wav = model.generate(text, audio_prompt_path=AUDIO_PROMPT_PATH)
-ta.save("test-2.wav", wav, model.sr)
-```
-See `example_tts.py`, `example_tts_turbo.py`, `example_tts_nano.py`, and `example_vc.py` for more examples.
+1. 安装 VoiceMeeter，并确保其正在运行；
+2. 在 GUI 中点击「麦克风输出」，程序会自动识别并连接 VoiceMeeter；
+3. 在 QQ 中将麦克风设备设置为 `VoiceMeeter Out B1`；
+4. 合成语音时，音频会路由到该虚拟麦克风，QQ 即可收听到。
 
-## Supported Languages
-The general-purpose Chatterbox Multilingual model supports the following languages:
+> 若 VoiceMeeter 未安装或未运行，程序会给出中文提示。
 
-Arabic (ar) • Danish (da) • German (de) • Greek (el) • English (en) • Spanish (es) • Finnish (fi) • French (fr) • Hebrew (he) • Hindi (hi) • Italian (it) • Japanese (ja) • Korean (ko) • Malay (ms) • Dutch (nl) • Norwegian (no) • Polish (pl) • Portuguese (pt) • Russian (ru) • Swedish (sv) • Swahili (sw) • Turkish (tr) • Chinese (zh)
+## 测试
 
-## Single Language Pack
+运行单元测试：
 
-The Single Language Pack provides dedicated finetunes for priority languages and regional variants. Use these when you want stronger language-specific behavior, tighter quality control, or dialect-aware generation beyond the general multilingual model.
-
-| Language | Model Card | Demo Space |
-| --- | --- | --- |
-| Chinese | [ResembleAI/Chatterbox-Multilingual-zh-cmn](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-zh-cmn) | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS-zh-cmn) |
-| Latam Spanish | [ResembleAI/Chatterbox-Multilingual-es-mx-latam](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-es-mx-latam) | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS-es-mx-latam) |
-| Brazilian Portuguese | [ResembleAI/Chatterbox-Multilingual-pt-br](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-pt-br) | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS-pt-br) |
-| Spain Spanish | [ResembleAI/Chatterbox-Multilingual-es-es](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-es-es) | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS-es-es) |
-| Portugal Portuguese | [ResembleAI/Chatterbox-Multilingual-pt-pt](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-pt-pt) | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS-pt-pt) |
-| Hindi | [ResembleAI/Chatterbox-Multilingual-hi](https://huggingface.co/ResembleAI/Chatterbox-Multilingual-hi) | [Demo](https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS-hi) |
-
-## Original Chatterbox Tips
-- **General Use (TTS and Voice Agents):**
-  - Ensure that the reference clip matches the specified language tag. Otherwise, language transfer outputs may inherit the accent of the reference clip’s language. To mitigate this, set `cfg_weight` to `0`.
-  - The default settings (`exaggeration=0.5`, `cfg_weight=0.5`) work well for most prompts across all languages.
-  - If the reference speaker has a fast speaking style, lowering `cfg_weight` to around `0.3` can improve pacing.
-
-- **Expressive or Dramatic Speech:**
-  - Try lower `cfg_weight` values (e.g. `~0.3`) and increase `exaggeration` to around `0.7` or higher.
-  - Higher `exaggeration` tends to speed up speech; reducing `cfg_weight` helps compensate with slower, more deliberate pacing.
-
-
-## Built-in PerTh Watermarking for Responsible AI
-
-Every audio file generated by Chatterbox includes [Resemble AI's Perth (Perceptual Threshold) Watermarker](https://github.com/resemble-ai/perth) - imperceptible neural watermarks that survive MP3 compression, audio editing, and common manipulations while maintaining nearly 100% detection accuracy.
-
-
-## Watermark extraction
-
-You can look for the watermark using the following script.
-
-```python
-import perth
-import librosa
-
-AUDIO_PATH = "YOUR_FILE.wav"
-
-# Load the watermarked audio
-watermarked_audio, sr = librosa.load(AUDIO_PATH, sr=None)
-
-# Initialize watermarker (same as used for embedding)
-watermarker = perth.PerthImplicitWatermarker()
-
-# Extract watermark
-watermark = watermarker.get_watermark(watermarked_audio, sample_rate=sr)
-print(f"Extracted watermark: {watermark}")
-# Output: 0.0 (no watermark) or 1.0 (watermarked)
+```shell
+python -m unittest test_cfg_weight test_dynamic_max_tokens test_qq_call_output
 ```
 
+测试覆盖内容：
 
-## Official Discord
+- `test_cfg_weight.py`：CFG 权重滑杆 / 数值输入 / 边界值与文本长度；
+- `test_dynamic_max_tokens.py`：根据输入文本长度动态设置 `max_new_tokens`；
+- `test_qq_call_output.py`：虚拟麦克风播放、VoiceMeeter 路由、音频文件保留策略。
 
-👋 Join us on [Discord](https://discord.gg/rJq9cRJBJ6) and let's build something awesome together!
+## 项目结构
 
-## Evaluation
-Chatterbox Turbo was evaluated using Podonos, a platform for reproducible subjective speech evaluation.
-
-We compared Chatterbox Turbo to competitive TTS systems using Podonos' standardized evaluation suite, focusing on overall preference, naturalness, and expressiveness.
-
-Evaluation reports:
-- [Chatterbox Turbo vs ElevenLabs Turbo v2.5](https://podonos.com/resembleai/chatterbox-turbo-vs-elevenlabs-turbo)
-- [Chatterbox Turbo vs Cartesia Sonic 3](https://podonos.com/resembleai/chatterbox-turbo-vs-cartesia-sonic3)
-- [Chatterbox Turbo vs VibeVoice 7B](https://podonos.com/resembleai/chatterbox-turbo-vs-vibevoice7b)
-
-These evaluations were conducted under identical conditions and are publicly accessible via Podonos.
-
-## Acknowledgements
-- [Podonos](https://podonos.com) — for supporting reproducible subjective speech evaluation
-- [Cosyvoice](https://github.com/FunAudioLLM/CosyVoice)
-- [Real-Time-Voice-Cloning](https://github.com/CorentinJ/Real-Time-Voice-Cloning)
-- [HiFT-GAN](https://github.com/yl4579/HiFTNet)
-- [Llama 3](https://github.com/meta-llama/llama3)
-- [S3Tokenizer](https://github.com/xingchensong/S3Tokenizer)
-
-## Citation
-If you find this model useful, please consider citing.
+```text
+chatterbox/
+├── gui_app.py                  # 主程序：中文图形界面
+├── app_utils.py                # 依赖检测（懒加载）
+├── hw_detect.py                # 硬件检测（GPU / CUDA）
+├── env_config.py               # 环境配置（镜像测速、pip 安装）
+├── logger_config.py            # 日志系统
+├── mic_player.py               # 播放音频到虚拟麦克风
+├── audio_router.py             # VoiceMeeter 路由与快照
+├── temp_audio/                 # 合成音频输出目录
+├── src/chatterbox/             # 上游模型代码
+├── test_cfg_weight.py          # CFG 权重相关测试
+├── test_dynamic_max_tokens.py  # 动态 max_new_tokens 测试
+└── test_qq_call_output.py      # 麦克风输出 / 音频保留策略测试
 ```
-@misc{chatterboxtts2025,
-  author       = {{Resemble AI}},
-  title        = {{Chatterbox-TTS}},
-  year         = {2025},
-  howpublished = {\url{https://github.com/resemble-ai/chatterbox}},
-  note         = {GitHub repository}
-}
-```
-## Disclaimer
-Don't use this model to do bad things. Prompts are sourced from freely available data on the internet.
+
+## 引用
+
+若使用了本项目的模型能力，请引用上游 Chatterbox 项目（详见上游仓库 README 的 Citation 部分）。

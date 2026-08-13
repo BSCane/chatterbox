@@ -4,6 +4,9 @@ reaches ``model.generate`` without loading the real (slow) model.
 The heavy dependency check / model load triggered by ``TTSApp.__init__`` is
 stubbed out, and ``torchaudio`` is replaced with a mock so the synthesis worker
 never writes real audio. This keeps the test fast and headless-safe.
+
+Boundary cases (cfg_weight 0.0 and 1.0) are covered explicitly to guard the
+slider extremes from crashing the synthesis path.
 """
 
 import sys
@@ -68,8 +71,9 @@ class TestCfgWeight(unittest.TestCase):
                 self.fail("model.generate was not called in time")
             time.sleep(0.01)
 
-    def _send(self, cfg_weight, text):
-        self.app.cfg_weight.set(cfg_weight)
+    def _send(self, text, cfg_weight=None):
+        if cfg_weight is not None:
+            self.app.cfg_weight.set(cfg_weight)
         self.app.input_text.delete("1.0", tk.END)
         self.app.input_text.insert("1.0", text)
         self.app.is_synthesizing = False
@@ -90,19 +94,41 @@ class TestCfgWeight(unittest.TestCase):
     def test_cfg_weight_reaches_generate(self):
         # (cfg_weight, text) spanning the slider range and varied text lengths.
         cases = [
-            (0.0, "你好"),
             (0.25, "你好世界"),
             (0.5, "今天天气真不错啊"),
             (0.75, "人工智能技术正在改变世界，让生活更加便捷美好。"),
-            (1.0, "这是一个用于测试cfg权重参数在不同文本长度下表现的长文本示例，"
-                   "包含了多个句子以及足够的字符数量来验证参数传递的正确性。"),
         ]
         for cfg, text in cases:
-            call = self._send(cfg, text)
+            call = self._send(text, cfg_weight=cfg)
             self.assertEqual(call["text"], text)
             self.assertAlmostEqual(call["cfg_weight"], cfg)
             self.assertEqual(call["language_id"], "zh")
             self.assertEqual(call["n_cfm_timesteps"], 5)
+
+    def test_cfg_weight_zero_boundary(self):
+        text = "边界值测试零"
+        call = self._send(text, cfg_weight=0.0)
+        self.assertEqual(call["text"], text)
+        self.assertEqual(call["cfg_weight"], 0.0)
+
+    def test_cfg_weight_one_boundary(self):
+        text = "边界值测试一"
+        call = self._send(text, cfg_weight=1.0)
+        self.assertEqual(call["text"], text)
+        self.assertEqual(call["cfg_weight"], 1.0)
+
+    def test_drag_slider_flows_to_generate(self):
+        # Simulate a user dragging the slider: set() updates the linked var and
+        # fires the command callback that refreshes the readout label.
+        text = "拖动滑杆测试"
+        for target in (0.0, 0.3, 1.0):
+            self.app.cfg_weight_scale.set(target)
+            self.assertAlmostEqual(self.app.cfg_weight.get(), target)
+            self.assertEqual(
+                self.app.cfg_weight_label.cget("text"), f"{target:.2f}"
+            )
+            call = self._send(text)
+            self.assertAlmostEqual(call["cfg_weight"], target)
 
 
 if __name__ == "__main__":

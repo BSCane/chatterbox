@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from pathlib import Path
+import logging
 import os
+import time
 
 import librosa
 import torch
@@ -17,6 +19,8 @@ from .models.tokenizers import MTLTokenizer
 from .models.voice_encoder import VoiceEncoder
 from .models.t3.modules.cond_enc import T3Cond
 from .token_budget import compute_max_new_tokens
+
+logger = logging.getLogger(__name__)
 
 
 REPO_ID = "ResembleAI/chatterbox"
@@ -312,6 +316,14 @@ class ChatterboxMultilingualTTS:
         top_p=1.0,
         n_cfm_timesteps=None,
     ):
+        t0 = time.perf_counter()
+        logger.info(
+            "generate: lang=%s text_len=%d cfg_weight=%.2f temperature=%.2f "
+            "repetition_penalty=%.2f min_p=%.2f top_p=%.2f n_cfm_timesteps=%s",
+            language_id, len(text), cfg_weight, temperature,
+            repetition_penalty, min_p, top_p, n_cfm_timesteps,
+        )
+
         # Validate language_id
         if language_id and language_id.lower() not in SUPPORTED_LANGUAGES:
             supported_langs = ", ".join(SUPPORTED_LANGUAGES.keys())
@@ -351,8 +363,13 @@ class ChatterboxMultilingualTTS:
             max_speech_tokens=self.t3.hp.max_speech_tokens,
             max_text_tokens=self.t3.hp.max_text_tokens,
         )
+        logger.info(
+            "generate: text_tokens=%d max_new_tokens=%d",
+            text_tokens.shape[-1], max_new_tokens,
+        )
 
         with torch.inference_mode():
+            t_t3 = time.perf_counter()
             speech_tokens = self.t3.inference(
                 t3_cond=self.conds.t3,
                 text_tokens=text_tokens,
@@ -369,13 +386,22 @@ class ChatterboxMultilingualTTS:
             # TODO: output becomes 1D
             speech_tokens = drop_invalid_tokens(speech_tokens)
             speech_tokens = speech_tokens.to(self.device)
+            logger.info(
+                "generate: t3_inference took %.2fs speech_tokens=%d",
+                time.perf_counter() - t_t3, speech_tokens.shape[-1],
+            )
 
+            t_s3 = time.perf_counter()
             wav, _ = self.s3gen.inference(
                 speech_tokens=speech_tokens,
                 ref_dict=self.conds.gen,
                 n_cfm_timesteps=n_cfm_timesteps,
             )
             wav = wav.squeeze(0).detach().cpu().numpy()
+            logger.info(
+                "generate: s3gen_inference took %.2fs",
+                time.perf_counter() - t_s3,
+            )
 
             # Drop the final speech token's audio: it is emitted just before
             # EOS with degraded attention and decodes to ~40 ms of noise.
@@ -384,4 +410,8 @@ class ChatterboxMultilingualTTS:
             wav = wav[: st_len * (S3GEN_SR // S3_TOKEN_RATE)]
 
             watermarked_wav = self.watermarker.apply_watermark(wav, sample_rate=self.sr)
+        logger.info(
+            "generate: total took %.2fs wav_samples=%d",
+            time.perf_counter() - t0, watermarked_wav.shape[-1],
+        )
         return torch.from_numpy(watermarked_wav).unsqueeze(0)

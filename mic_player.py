@@ -17,6 +17,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from audio_router import score_vaio_playback
 from logger_config import get_logger
 
 log = get_logger("mic_player")
@@ -26,15 +27,19 @@ def match_vaio_device(devices) -> Optional[int]:
     """Return the index of the VoiceMeeter VAIO render device in ``devices``.
 
     ``devices`` is a list of dicts as returned by ``sounddevice.query_devices()``.
-    Returns None when no matching device is found.
+    Returns None when no matching device is found. The device with the highest
+    VAIO score wins, so AUX/VAIO3 devices are never selected.
     """
+    best_index: Optional[int] = None
+    best_score = -1
     for i, d in enumerate(devices):
         if d.get("max_output_channels", 0) <= 0:
             continue
-        name = d.get("name", "").lower()
-        if "voicemeeter" in name and "input" in name and "aux" not in name:
-            return i
-    return None
+        score = score_vaio_playback(d.get("name", ""))
+        if score > best_score:
+            best_score = score
+            best_index = i
+    return best_index
 
 
 def wav_to_samples(wav) -> np.ndarray:

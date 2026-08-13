@@ -61,22 +61,26 @@ class FakeModel:
 
 
 class FakeVMStrip:
-    B1 = False
-    A1 = False
+    def __init__(self):
+        self.B1 = False
+        self.A1 = False
 
 
 class FakeVMBus:
-    mute = False
+    def __init__(self):
+        self.mute = False
 
 
 class FakeVM:
     """Mimics voicemeeterlib remote object surface used by AudioRouter."""
 
-    def __init__(self):
-        self.strip = [None, None, FakeVMStrip()]
-        self.bus = [None, FakeVMBus()]
+    def __init__(self, kind="basic"):
+        self.strip = [FakeVMStrip(), FakeVMStrip(), FakeVMStrip()]
+        self.bus = [FakeVMBus(), FakeVMBus()]
         self.applied = []
         self.logged_out = False
+        self.kind = types.SimpleNamespace(phys_in=2, phys_out=1)
+        self.type = kind
 
     def login(self):
         pass
@@ -156,6 +160,23 @@ class TestPureHelpers(unittest.TestCase):
         self.assertTrue(audio_router.match_b1_recording_name("VoiceMeeter Out B1"))
         self.assertFalse(audio_router.match_b1_recording_name("VoiceMeeter Out B2"))
 
+    def test_vaio_playback_scoring(self):
+        self.assertEqual(audio_router.score_vaio_playback("VoiceMeeter Input (VAIO)"), 100)
+        self.assertEqual(audio_router.score_vaio_playback("VoiceMeeter VAIO3 Input"), -1)
+        self.assertEqual(audio_router.score_vaio_playback("VoiceMeeter Aux Input"), -1)
+        self.assertEqual(audio_router.score_vaio_playback("Speakers"), -1)
+        self.assertEqual(audio_router.score_vaio_playback("VoiceMeeter In 1"), -1)
+
+    def test_b1_recording_scoring(self):
+        self.assertEqual(audio_router.score_b1_recording("VoiceMeeter Out B1"), 100)
+        self.assertEqual(audio_router.score_b1_recording("VoiceMeeter Out B2"), -1)
+        self.assertEqual(audio_router.score_b1_recording("VoiceMeeter Aux Output"), -1)
+        self.assertEqual(audio_router.score_b1_recording("Microphone (USB)"), -1)
+        # "Out 1" mirrors hardware bus A1, so it is not the B1 microphone.
+        self.assertEqual(audio_router.score_b1_recording("VoiceMeeter Out 1"), -1)
+        # Legacy bare "Output" naming is a weak but valid fallback.
+        self.assertEqual(audio_router.score_b1_recording("VoiceMeeter Output"), 10)
+
     def test_wav_to_samples_normalizes(self):
         samples = mic_player.wav_to_samples(FakeTensor())
         self.assertEqual(samples.shape, (3,))
@@ -164,7 +185,11 @@ class TestPureHelpers(unittest.TestCase):
 
     def test_routing_snapshot_roundtrip(self):
         snap = audio_router.RoutingSnapshot(
-            vm_strip2_b1=True, vm_strip2_a1=True, vm_bus1_mute=False, windows_rec_id="mic_id"
+            vm_strip0_b1=True,
+            vm_vaio_b1=True,
+            vm_vaio_a1=True,
+            vm_bus_b1_mute=False,
+            windows_rec_id="mic_id",
         )
         restored = audio_router.RoutingSnapshot.from_json(snap.to_json())
         self.assertEqual(restored, snap)
@@ -256,6 +281,39 @@ class TestAudioRouter(unittest.TestCase):
         self.assertFalse(router.connect())
         self.assertFalse(router.is_connected())
 
+    def test_connect_autodetects_banana_edition(self):
+        self._install_backends()
+        # A Basic build reports the true running edition as "banana", so the
+        # router must reject it and rebuild with the correct kind.
+        basic_vm = FakeVM(kind="banana")
+        banana_vm = FakeVM(kind="banana")
+        sys.modules["voicemeeterlib"].api.side_effect = (
+            lambda kind: basic_vm if kind == "basic" else banana_vm
+        )
+        router = audio_router.AudioRouter()
+        self.assertTrue(router.connect())
+        self.assertEqual(router._kind, "banana")
+        self.assertTrue(basic_vm.logged_out)
+
+    def test_connect_handles_login_failure(self):
+        self._install_backends()
+        self.fake_vm.login = mock.MagicMock(side_effect=Exception("login failed"))
+        router = audio_router.AudioRouter()
+        self.assertFalse(router.connect())
+        self.assertFalse(router.is_connected())
+
+    def test_restore_restores_strip0(self):
+        self._install_backends()
+        router = audio_router.AudioRouter()
+        router.connect()
+        self.fake_vm.strip[0].B1 = True
+        snap = router.capture()
+        self.assertTrue(snap.vm_strip0_b1)
+        self.fake_vm.strip[0].B1 = False
+        router.restore(snap)
+        self.assertIn("strip-0", self.fake_vm.applied[-1])
+        self.assertTrue(self.fake_vm.applied[-1]["strip-0"]["B1"])
+
     def test_enable_and_restore_routing(self):
         self._install_backends()
         router = audio_router.AudioRouter()
@@ -277,6 +335,61 @@ class TestAudioRouter(unittest.TestCase):
         router.connect()
         router.disconnect()
         self.assertTrue(any("connected" in m for m in messages))
+
+
+# --------------------------------------------------------------------------- #
+# VoiceMeeter install / process detection
+# --------------------------------------------------------------------------- #
+
+class TestVoiceMeeterDetection(unittest.TestCase):
+    def test_is_voicemeeter_running_true(self):
+        class Result:
+            stdout = '"voicemeeter.exe","10704","Console","1","12,345 K"\n'
+        self.assertTrue(audio_router.is_voicemeeter_running(
+            runner=lambda *a, **k: Result()
+        ))
+
+    def test_is_voicemeeter_running_false(self):
+        class Result:
+            stdout = '"notepad.exe","1","Console","1","1 K"\n'
+        self.assertFalse(audio_router.is_voicemeeter_running(
+            runner=lambda *a, **k: Result()
+        ))
+
+    def test_is_voicemeeter_running_error(self):
+        def runner(*a, **k):
+            raise RuntimeError("tasklist failed")
+        self.assertFalse(audio_router.is_voicemeeter_running(runner=runner))
+
+    def test_find_voicemeeter_exe(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            vm_dir = Path(tmp) / "VB" / "Voicemeeter"
+            vm_dir.mkdir(parents=True)
+            (vm_dir / "voicemeeter_x64.exe").write_text("")
+            (vm_dir / "VoicemeeterRemote.dll").write_text("")
+            with mock.patch.object(audio_router, "_VM_INSTALL_ROOTS", (str(Path(tmp) / "VB"),)):
+                found = audio_router.find_voicemeeter_exe()
+            self.assertIsNotNone(found)
+            self.assertTrue(found.lower().endswith("voicemeeter_x64.exe"))
+
+    def test_find_voicemeeter_exe_missing(self):
+        with mock.patch.object(
+            audio_router, "_VM_INSTALL_ROOTS", (r"C:\__no_such_dir__",)
+        ):
+            self.assertIsNone(audio_router.find_voicemeeter_exe())
+
+    def test_start_voicemeeter(self):
+        popen_calls = []
+        self.assertTrue(audio_router.start_voicemeeter(
+            exe_path=r"C:\VB\voicemeeter.exe",
+            popen=lambda cmd: popen_calls.append(cmd),
+        ))
+        self.assertEqual(popen_calls, [[r"C:\VB\voicemeeter.exe"]])
+
+    def test_start_voicemeeter_no_exe(self):
+        with mock.patch.object(audio_router, "find_voicemeeter_exe", return_value=None):
+            self.assertFalse(audio_router.start_voicemeeter())
 
 
 # --------------------------------------------------------------------------- #

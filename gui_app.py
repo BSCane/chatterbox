@@ -440,7 +440,12 @@ class TTSApp:
     def _enable_mic_output(self):
         log.info("mic output: enabling")
         try:
-            from audio_router import AudioRouter, AudioRouterError  # lazy import
+            from audio_router import (  # lazy import
+                AudioRouter,
+                AudioRouterError,
+                find_voicemeeter_exe,
+                is_voicemeeter_running,
+            )
             from mic_player import MicPlayer  # lazy import
         except ImportError as e:
             log.warning("mic output: missing dependencies — %s", e)
@@ -453,9 +458,17 @@ class TTSApp:
         if self.mic_player is None:
             self.mic_player = MicPlayer(debug=True, on_debug=lambda m: log.debug("player: %s", m))
 
-        if not self.mic_router.connect():
-            self._append_history("System", "VoiceMeeter is not running.\n")
-            messagebox.showwarning("Mic Output", "VoiceMeeter is not running. Please start VoiceMeeter first.")
+        if not self.mic_router.connect(auto_start=True):
+            exe = find_voicemeeter_exe()
+            running = is_voicemeeter_running()
+            if exe is None:
+                msg = "VoiceMeeter was not found. Please install VoiceMeeter first."
+            elif not running:
+                msg = "VoiceMeeter is installed but not running (auto-start failed). Please start it manually."
+            else:
+                msg = "VoiceMeeter is running but could not be connected."
+            self._append_history("System", msg + "\n")
+            messagebox.showwarning("Mic Output", msg)
             return
 
         if not self.mic_player.is_available:

@@ -59,6 +59,39 @@ def wav_to_samples(wav) -> np.ndarray:
     return samples
 
 
+def load_wav_file(path) -> tuple[np.ndarray, int]:
+    """Load a WAV file into a mono float32 array (values in [-1, 1]) and sr.
+
+    Uses only the standard library ``wave`` module so it works without the
+    optional audio backends. Handles the common PCM sample widths produced by
+    ``torchaudio.save`` and collapses multi-channel files to mono.
+    """
+    import wave
+
+    with wave.open(str(path), "rb") as wf:
+        sr = wf.getframerate()
+        n_channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        raw = wf.readframes(wf.getnframes())
+
+    if sampwidth == 2:
+        samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+        samples /= 32768.0
+    elif sampwidth == 1:
+        samples = np.frombuffer(raw, dtype=np.uint8).astype(np.float32)
+        samples = (samples - 128.0) / 128.0
+    elif sampwidth == 4:
+        samples = np.frombuffer(raw, dtype=np.int32).astype(np.float32)
+        samples /= 2147483648.0
+    else:
+        raise ValueError(f"unsupported WAV sample width: {sampwidth}")
+
+    if n_channels > 1:
+        samples = samples.reshape(-1, n_channels).mean(axis=1)
+
+    return np.asarray(samples, dtype=np.float32), int(sr)
+
+
 class MicPlayer:
     """Play mono float32 audio to the VAIO virtual input device."""
 

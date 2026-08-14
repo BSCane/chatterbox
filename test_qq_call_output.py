@@ -6,6 +6,7 @@ the GUI toggle + send flow with a mocked model to prove the audio actually reach
 the virtual-mic player.
 """
 
+import os
 import sys
 import time
 import tkinter as tk
@@ -193,6 +194,51 @@ class TestPureHelpers(unittest.TestCase):
         )
         restored = audio_router.RoutingSnapshot.from_json(snap.to_json())
         self.assertEqual(restored, snap)
+
+    def test_sanitize_audio_prefix(self):
+        self.assertEqual(gui_app.sanitize_audio_prefix("你好世界"), "你好世界")
+        self.assertEqual(gui_app.sanitize_audio_prefix('a/b:c*d?e"f<g>h|i'), "abcdefghi")
+        self.assertEqual(gui_app.sanitize_audio_prefix("   "), "语音")
+        self.assertEqual(gui_app.sanitize_audio_prefix("x" * 50), "x" * 20)
+
+    def test_build_output_path_uses_text_and_time_without_year(self):
+        from datetime import datetime
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(gui_app, "OUTPUT_DIR", Path(tmp)):
+                path = gui_app._build_output_path(
+                    "你好世界", now=datetime(2026, 8, 15, 7, 30, 45)
+                )
+        self.assertEqual(path.name, "你好世界_0815_073045.wav")
+        # The timestamp keeps month/day + hour/min/sec (4+6 digits) only.
+        self.assertNotRegex(path.name, r"20260815")
+
+    def test_build_output_path_avoids_collision(self):
+        from datetime import datetime
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            (out_dir / "你好_0101_000000.wav").write_bytes(b"x")
+            with mock.patch.object(gui_app, "OUTPUT_DIR", out_dir):
+                path = gui_app._build_output_path("你好", now=datetime(2026, 1, 1, 0, 0, 0))
+        self.assertEqual(path.name, "你好_0101_000000_1.wav")
+
+    def test_load_wav_file_int16_mono(self):
+        import tempfile
+        import wave
+        raw = np.array([0, 16000, -16000, 0], dtype=np.int16)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "t.wav"
+            with wave.open(str(p), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(24000)
+                wf.writeframes(raw.tobytes())
+            samples, sr = mic_player.load_wav_file(p)
+        self.assertEqual(sr, 24000)
+        self.assertEqual(samples.dtype, np.float32)
+        self.assertAlmostEqual(float(samples[1]), 16000 / 32768.0, places=5)
+        self.assertAlmostEqual(float(samples[2]), -16000 / 32768.0, places=5)
 
 
 # --------------------------------------------------------------------------- #
@@ -518,6 +564,60 @@ class TestMicOutputGui(unittest.TestCase):
         history = self.app.history_text.get("1.0", tk.END)
         self.assertIn("已保存：tts_test.wav", history)
         self.assertIn("已合成（未保留文件）", history)
+
+    def test_audio_history_refresh_sorted(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            older = out_dir / "旧语音_0101_000000.wav"
+            newer = out_dir / "新语音_0202_000000.wav"
+            older.write_bytes(b"x")
+            newer.write_bytes(b"x")
+            os.utime(older, (1_000_000, 1_000_000))
+            os.utime(newer, (2_000_000, 2_000_000))
+            with mock.patch.object(gui_app, "OUTPUT_DIR", out_dir):
+                self.app._refresh_audio_history()
+            items = list(self.app.audio_list.get(0, tk.END))
+            self.assertEqual(items, ["旧语音_0101_000000", "新语音_0202_000000"])
+            self.assertEqual(
+                [p.name for p in self.app._audio_files],
+                ["旧语音_0101_000000.wav", "新语音_0202_000000.wav"],
+            )
+
+    def test_audio_history_play_file_when_mic_ready(self):
+        import tempfile
+        import wave
+        fake_player = mock.MagicMock()
+        fake_router = mock.MagicMock()
+        fake_router.is_connected.return_value = True
+        self.app.mic_player = fake_player
+        self.app.mic_router = fake_router
+        self.app.output_to_mic.set(True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "a.wav"
+            with wave.open(str(p), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(24000)
+                wf.writeframes(np.zeros(10, dtype=np.int16).tobytes())
+            self.app._play_audio_file(p)
+
+        fake_player.play.assert_called_once()
+        args, _ = fake_player.play.call_args
+        self.assertEqual(args[1], 24000)
+
+    def test_audio_history_play_file_enables_mic_when_off(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "a.wav"
+            p.write_bytes(b"fake")
+            self.app.output_to_mic.set(False)
+            self.app.mic_player = None
+            self.app.mic_router = None
+            with mock.patch.object(self.app, "_enable_mic_output") as enable:
+                self.app._play_audio_file(p)
+        enable.assert_called_once()
 
     def _run_send_with_fake_save(self, tmp_dir, keep_audio, output_to_mic, mic_player):
         captured = {}

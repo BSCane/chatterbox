@@ -7,6 +7,7 @@ synthesize speech, route audio to the microphone).
 """
 
 import importlib
+import re
 import sys
 import threading
 import time
@@ -37,13 +38,37 @@ log = get_logger("gui")
 # ---- Constants ----
 OUTPUT_DIR = Path(__file__).parent / "temp_audio"
 WINDOW_TITLE = "Chatterbox TTS - 中文"
-WINDOW_SIZE = "780x560"
+WINDOW_SIZE = "960x560"
 FONT_FAMILY = "Microsoft YaHei"
 
 BTN_BG_NORMAL = "#2563EB"
 BTN_BG_HOVER = "#1D4ED8"
 BTN_BG_DISABLED = "#A0AEC0"
 BTN_FG = "#FFFFFF"
+
+
+def sanitize_audio_prefix(text: str, max_len: int = 20) -> str:
+    """Return a filesystem-safe filename prefix derived from the input text."""
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]', "", text).strip()
+    return (cleaned[:max_len] or "语音").strip()
+
+
+def _build_output_path(text: str, now: datetime | None = None) -> Path:
+    """Build the saved-WAV path as "<text>_<MMDD_HHMMSS>.wav" (no year).
+
+    The timestamp keeps only month/day + hour/minute/second so the name reads
+    as the user input followed by the time, without the year. A numeric suffix
+    is appended when a file with the same name already exists.
+    """
+    now = now or datetime.now()
+    prefix = sanitize_audio_prefix(text)
+    timestamp = now.strftime("%m%d_%H%M%S")
+    path = OUTPUT_DIR / f"{prefix}_{timestamp}.wav"
+    i = 1
+    while path.exists():
+        path = OUTPUT_DIR / f"{prefix}_{timestamp}_{i}.wav"
+        i += 1
+    return path
 
 
 def _missing_mic_dependencies() -> list[str]:
@@ -83,6 +108,7 @@ class TTSApp:
         self.output_to_mic = tk.BooleanVar(value=False)
         self.mic_router = None
         self.mic_player = None
+        self._audio_files: list[Path] = []
 
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         log.debug("output_dir=%s", OUTPUT_DIR)
@@ -126,9 +152,12 @@ class TTSApp:
         self.status_label.pack(anchor=tk.W)
         self.progress = ttk.Progressbar(status_frame, mode="indeterminate")
 
-        # ── History area ──
-        history_frame = ttk.LabelFrame(self.root, text="历史记录", padding=(10, 5))
-        history_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(5, 0))
+        # ── Main area (chat history + saved-audio history) ──
+        main_frame = ttk.Frame(self.root)
+        main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(5, 0))
+
+        history_frame = ttk.LabelFrame(main_frame, text="历史记录", padding=(10, 5))
+        history_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.history_text = tk.Text(
             history_frame, height=12, wrap=tk.WORD, state=tk.DISABLED,
             font=(FONT_FAMILY, 10)
@@ -137,6 +166,25 @@ class TTSApp:
         self.history_text.configure(yscrollcommand=history_scroll.set)
         self.history_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         history_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Right-hand pane: saved audio files, oldest first, playable to the mic.
+        audio_frame = ttk.LabelFrame(main_frame, text="历史语音", padding=(10, 5))
+        audio_frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
+        list_container = ttk.Frame(audio_frame)
+        list_container.pack(fill=tk.BOTH, expand=True)
+        self.audio_list = tk.Listbox(
+            list_container, width=30, height=12, font=(FONT_FAMILY, 10)
+        )
+        audio_scroll = ttk.Scrollbar(list_container, command=self.audio_list.yview)
+        self.audio_list.configure(yscrollcommand=audio_scroll.set)
+        self.audio_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        audio_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.audio_list.bind("<Double-Button-1>", self._on_audio_select)
+        self.play_audio_btn = ttk.Button(
+            audio_frame, text="播放选中", command=self._play_selected_audio
+        )
+        self.play_audio_btn.pack(fill=tk.X, pady=(6, 0))
+        self._refresh_audio_history()
 
         # ── Input area ──
         input_frame = ttk.LabelFrame(self.root, text="输入文本", padding=(10, 5))
@@ -454,6 +502,57 @@ class TTSApp:
             self._disable_mic_output()
         self.root.destroy()
 
+    # ---- Saved Audio History ----
+
+    def _refresh_audio_history(self):
+        """Reload the right-hand audio list, oldest files first."""
+        try:
+            files = sorted(
+                (p for p in OUTPUT_DIR.glob("*.wav") if p.is_file()),
+                key=lambda p: p.stat().st_mtime,
+            )
+        except OSError:
+            files = []
+        self._audio_files = list(files)
+        self.audio_list.delete(0, tk.END)
+        for p in self._audio_files:
+            self.audio_list.insert(tk.END, p.stem)
+
+    def _on_audio_select(self, event):
+        """Double-click on a saved audio entry plays it to the microphone."""
+        self._play_selected_audio()
+
+    def _play_selected_audio(self):
+        selection = self.audio_list.curselection()
+        if not selection:
+            return
+        idx = selection[0]
+        if 0 <= idx < len(self._audio_files):
+            self._play_audio_file(self._audio_files[idx])
+
+    def _play_audio_file(self, path: Path):
+        """Play a saved WAV file to the virtual microphone."""
+        if not path.exists():
+            self._append_history("系统", f"音频文件不存在：{path.name}\n")
+            self._refresh_audio_history()
+            return
+
+        # Ensure mic output is enabled and connected before playback.
+        if (not self.output_to_mic.get() or self.mic_player is None
+                or self.mic_router is None or not self.mic_router.is_connected()):
+            self._enable_mic_output()
+            if not self.output_to_mic.get():
+                return
+
+        try:
+            from mic_player import load_wav_file  # lazy import
+            samples, sr = load_wav_file(path)
+            self.mic_player.play(samples, sr)
+            self._append_history("系统", f"正在播放：{path.name}\n")
+        except Exception as e:
+            log.exception("audio history playback failed")
+            messagebox.showerror("播放", f"播放失败：{e}")
+
     # ---- TTS Synthesis ----
 
     def _on_send(self):
@@ -489,8 +588,7 @@ class TTSApp:
                 )
                 gen_elapsed = time.perf_counter() - t0
                 log.info("synthesis: generate took %.1fs, wav_len=%d samples", gen_elapsed, len(wav))
-                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:17]
-                out_path = OUTPUT_DIR / f"tts_{timestamp}.wav"
+                out_path = _build_output_path(text)
                 ta.save(str(out_path), wav, self.model.sr)
                 log.info("synthesis: saved to %s (total %.1fs)", out_path.name, time.perf_counter() - t0)
 
@@ -528,6 +626,7 @@ class TTSApp:
         self._set_ui_state(ready=True, status_text="就绪")
         if keep_audio:
             self._append_history("系统", f"已保存：{Path(path).name}")
+            self._refresh_audio_history()
         else:
             self._append_history("系统", "已合成（未保留文件）")
         self.input_text.focus_set()

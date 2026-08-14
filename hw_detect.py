@@ -44,7 +44,7 @@ def detect_hardware() -> dict:
     Safe to call even when torch is not installed.
 
     Returns a dict with keys: gpu_name, driver_ver, gpu_memory,
-    cuda_driver_ver, torch_installed, torch_ver, torch_cuda_avail,
+    cuda_driver_ver, torch_installed, torch_ver, torch_cuda_available,
     torch_cuda_ver, chatterbox_ver, python_exe, python_ver.
     """
     info: dict = {}
@@ -140,7 +140,7 @@ def format_detection_report(info: dict) -> str:
         f"  Python Version       : {info.get('python_ver', 'N/A')}",
         f"  Python Executable    : {info.get('python_exe', 'N/A')}",
         f"  PyTorch              : {info.get('torch_ver', 'N/A')}",
-        f"  CUDA Available       : {info.get('torch_cuda_avail', False)}",
+        f"  CUDA Available       : {info.get('torch_cuda_available', False)}",
         f"  CUDA Version         : {info.get('torch_cuda_ver', 'N/A')}",
         f"  cuDNN Version        : {info.get('torch_cudnn_ver', 'N/A')}",
         f"  chatterbox           : {info.get('chatterbox_ver', 'N/A')}",

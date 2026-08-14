@@ -38,6 +38,12 @@ from hw_detect import (
     resolve_pytorch_cuda_suffix,
 )
 from logger_config import get_logger
+from portable_env import ensure_portable_dirs, setup_portable_env
+
+# Redirect all downloads/caches into the project directory (self-contained
+# layout). Must run before any ML library is imported.
+setup_portable_env()
+ensure_portable_dirs()
 
 log = get_logger("gui")
 
@@ -252,7 +258,6 @@ class TTSApp:
         def _worker():
             t0 = time.perf_counter()
             try:
-                os.environ["PKUSEG_HOME"] = str(Path(__file__).parent / ".pkuseg")
                 import torch
                 # Ensure the src layout is importable even when `pip install -e .`
                 # completed after this process started: sys.path is fixed at

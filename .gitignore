@@ -49,6 +49,8 @@ checkpoints/
 
 # Virtual environment
 venv/
+.venv/
+.cache/
 .pkuseg/
 
 # Install log

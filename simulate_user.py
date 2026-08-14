@@ -3,9 +3,8 @@
 Steps:
   1. Launch GUI -> verify initial state (title, device, deps indicator)
   2. Click "Detect Config" -> wait for detection report in history
-  3. Click "Auto Configure" -> observe mirror testing + install command
-  4. Type text into the input box
-  5. Click "Send" -> observe TTS synthesis / model loading
+  3. Type text into the input box
+  4. Click "Send" -> observe TTS synthesis / model loading
 
 Usage:
     python simulate_user.py
@@ -72,10 +71,9 @@ class UserSimulator:
         steps = {
             1: self._step_launch,
             2: self._step_detect,
-            3: self._step_auto_configure,
-            4: self._step_type,
-            5: self._step_send,
-            6: self._finish,
+            3: self._step_type,
+            4: self._step_send,
+            5: self._finish,
         }
         fn = steps.get(self.steps_done)
         if fn:
@@ -128,94 +126,8 @@ class UserSimulator:
                 self._next_step()
         self.root.after(500, poll, time.time() + 20)
 
-    def _step_auto_configure(self):
-        print(f"\n{C.B}--- Step 3: Click Auto Configure ---{C.Z}")
-        before = self._lines()
-
-        self.app.btn_configure.invoke()
-        log("Clicked", "btn_configure")
-
-        def poll(deadline):
-            hist = self._history()
-            delta = self._lines() - before
-
-            if "CUDA is now available" in hist:
-                log("Result", "CUDA already available — no install needed", ok=True)
-                self._next_step()
-                return
-
-            if "No NVIDIA GPU detected" in hist:
-                log("Result", "No GPU — skipping install", ok=True)
-                self._next_step()
-                return
-
-            if "Mirror Speed Results" in hist or ("Step 2/4" in hist and delta > 3):
-                log("Mirror test", "completed", ok=True)
-
-                def poll2(d2):
-                    h2 = self._history()
-                    if "Step 3/4" in h2 or "Step 4/4" in h2:
-                        log("Install cmd", "generated", ok=True)
-                        print(f"\n{C.Y}{C.B}{'!' * 60}{C.Z}")
-                        print(f"{C.Y}{C.B}!!!  A confirmation dialog has appeared.          !!!{C.Z}")
-                        print(f"{C.Y}{C.B}!!!  Please click YES or NO in the dialog window. !!!{C.Z}")
-                        print(f"{C.Y}{C.B}{'!' * 60}{C.Z}\n")
-                        self.root.after(500, self._wait_dialog_result, time.time() + 300)
-                        return
-                    if time.time() < d2:
-                        self.root.after(1000, poll2, d2)
-                    else:
-                        log("Install cmd", "timed out", ok=False)
-                        self.warnings.append("Install step timed out")
-                        self._next_step()
-                self.root.after(1000, poll2, time.time() + 15)
-                return
-
-            if time.time() < deadline:
-                self.root.after(500, poll, deadline)
-            else:
-                log("Auto Config", f"timed out ({delta} new lines)", ok=False)
-                self.warnings.append("Auto Configure timed out")
-                self._next_step()
-        self.root.after(500, poll, time.time() + 25)
-
-    def _wait_dialog_result(self, deadline: float, warned: bool = False):
-        """Poll until the user clicks Yes/No in the askyesno dialog.
-
-        The dialog is modal — the main thread is blocked. We poll via
-        root.after() which the dialog's internal event pump processes.
-        If the user hasn't responded by the deadline, we extend the wait
-        rather than advancing the simulation (which would destroy widgets
-        that the dialog callback may still need to access).
-        """
-        hist = self._history()
-
-        if "Installation cancelled" in hist:
-            log("User", "cancelled installation", ok=True)
-            self._next_step()
-            return
-
-        if "Running:" in hist and "pip install" in hist:
-            log("User", "confirmed — installation started", ok=True)
-            print(f"  {C.Y}Note: pip download from pytorch.org can take 50+ min in China.{C.Z}")
-            print(f"  {C.Y}Skipping install wait — proceeding with simulation.{C.Z}")
-            self.warnings.append("CUDA install skipped (slow download, 50+ min)")
-            self.root.after(2000, self._next_step)
-            return
-
-        if time.time() < deadline:
-            self.root.after(1000, self._wait_dialog_result, deadline, warned)
-        else:
-            if not warned:
-                print(f"\n{C.Y}{C.B}{'─' * 60}{C.Z}")
-                print(f"{C.Y}  Dialog is still open — waiting for your input...{C.Z}")
-                print(f"{C.Y}  (extending wait by another 5 minutes){C.Z}")
-                print(f"{C.Y}{C.B}{'─' * 60}{C.Z}\n")
-            # Extend deadline instead of advancing — let user take their time
-            self.root.after(2000, self._wait_dialog_result, time.time() + 300, True)
-
     def _step_type(self):
-        print(f"\n{C.B}--- Step 4: Type text ---{C.Z}")
+        print(f"\n{C.B}--- Step 3: Type text ---{C.Z}")
 
         state = self.app.input_text.cget("state")
         log("Input state", state)
@@ -240,7 +152,7 @@ class UserSimulator:
         self._next_step()
 
     def _step_send(self):
-        print(f"\n{C.B}--- Step 5: Click Send ---{C.Z}")
+        print(f"\n{C.B}--- Step 4: Click Send ---{C.Z}")
 
         state = self.app.send_btn.cget("state")
         log("Send btn state", str(state))

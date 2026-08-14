@@ -1,14 +1,12 @@
 """Chatterbox Chinese TTS GUI application.
 
-All ML dependencies (torch, chatterbox, torchaudio) are loaded lazily
-so the GUI can start even when they are not installed. The user can then
-use Detect Config / Auto Configure from the toolbar to set them up.
+All ML dependencies (torch, chatterbox, torchaudio) are loaded lazily so the
+GUI can start even when they are not installed. setup.bat performs the full
+device-optimized install; this GUI is a pure runtime client (detect hardware,
+synthesize speech, route audio to the microphone).
 """
 
 import importlib
-import os
-import re
-import subprocess
 import sys
 import threading
 import time
@@ -19,24 +17,12 @@ from tkinter import messagebox, ttk
 
 # Local modules (pure Python, no ML deps)
 from app_utils import (
-    decide_device,
     get_dependency_status,
-    get_python_command,
-    get_required_torch_version,
-    is_chatterbox_installed,
     is_torch_cuda_available,
-)
-from env_config import (
-    find_best_mirrors,
-    get_chatterbox_install_command,
-    get_install_command,
-    parse_pip_progress,
-    run_pip_install,
 )
 from hw_detect import (
     detect_hardware,
     format_detection_report,
-    resolve_pytorch_cuda_suffix,
 )
 from logger_config import get_logger
 from portable_env import ensure_portable_dirs, setup_portable_env
@@ -114,10 +100,7 @@ class TTSApp:
         toolbar.pack(fill=tk.X)
 
         self.btn_detect = ttk.Button(toolbar, text="检测配置", command=self._on_detect)
-        self.btn_detect.pack(side=tk.LEFT, padx=(0, 8))
-
-        self.btn_configure = ttk.Button(toolbar, text="自动配置", command=self._on_auto_configure)
-        self.btn_configure.pack(side=tk.LEFT, padx=(0, 16))
+        self.btn_detect.pack(side=tk.LEFT, padx=(0, 16))
 
         ttk.Label(toolbar, text="设备：").pack(side=tk.LEFT, padx=(0, 4))
         self.device_combo = ttk.Combobox(
@@ -242,10 +225,10 @@ class TTSApp:
             self._load_model()
         elif torch_ok:
             self.dep_label.configure(text="依赖：缺少 chatterbox", foreground="orange")
-            self._append_history("系统", "未找到 chatterbox。请安装：pip install -e .[mic]\n")
+            self._append_history("系统", "未找到 chatterbox。请运行 setup.bat 完成安装。\n")
         else:
             self.dep_label.configure(text="依赖：缺少 torch", foreground="red")
-            self._append_history("系统", "未安装 PyTorch。请点击「自动配置」进行设置。\n")
+            self._append_history("系统", "未安装 PyTorch。请运行 setup.bat 完成安装。\n")
 
     def _detect_and_decide_device(self):
         """Detect GPU and set current_device."""
@@ -328,184 +311,6 @@ class TTSApp:
         report = format_detection_report(info)
         self._append_history("系统", report)
 
-    def _on_auto_configure(self):
-        """Auto Configure button: detect hardware, test mirrors, install CUDA torch."""
-        log.info("toolbar: Auto Configure clicked")
-        self._append_history("系统", "开始自动配置...\n")
-
-        def _worker():
-            # Step 1: Detect hardware
-            log.debug("auto-config step 1/5: hardware detection")
-            self.root.after(0, self._append_history, "系统", "步骤 1/5：正在检测硬件...")
-            info = detect_hardware()
-            cuda_driver = info.get("cuda_driver_ver", "N/A")
-            if cuda_driver in ("N/A", "Unknown"):
-                log.warning("auto-config: no GPU detected, aborting")
-                self.root.after(0, self._append_history, "系统",
-                               "未检测到 NVIDIA GPU，无法安装 CUDA 版 PyTorch。\n")
-                self.root.after(0, messagebox.showinfo, "无 GPU", "您的系统没有 NVIDIA GPU。\n将使用 CPU 模式。")
-                return
-
-            torch_ver = get_required_torch_version()
-            suffix = resolve_pytorch_cuda_suffix(cuda_driver, torch_ver)
-            self._cuda_suffix = suffix
-            log.info("auto-config: driver=%s torch=%s suffix=cu%s", cuda_driver, torch_ver, suffix)
-            self.root.after(0, self._append_history, "系统",
-                           f"  GPU：{info.get('gpu_name')}，驱动：{cuda_driver}\n"
-                           f"  CUDA 后缀：cu{suffix}（torch {torch_ver}）\n")
-
-            # Step 2: Test mirrors
-            log.debug("auto-config step 2/5: mirror testing")
-            self.root.after(0, self._append_history, "系统", "步骤 2/5：正在测试镜像速度...")
-            mirror_logs = []
-
-            def _log(msg):
-                mirror_logs.append(msg)
-                self.root.after(0, self._append_history, "系统", f"  {msg}")
-
-            try:
-                best_name, best_url, pt_url = find_best_mirrors(
-                    suffix,
-                    callback=_log
-                )
-                log.info("auto-config: best mirror=%s, pt_url=%s", best_name, pt_url)
-            except Exception as e:
-                best_name, best_url = "pypi.org", "https://pypi.org/simple/"
-                log.warning("auto-config: mirror test failed — %s", e)
-
-            self._best_mirror_url = best_url
-
-            # Step 3: Generate install command
-            log.debug("auto-config step 3/5: generating install command")
-            self.root.after(0, self._append_history, "系统", "\n步骤 3/5：正在准备安装命令...")
-            force = info["torch_installed"] and not info["torch_cuda_available"]
-            cmd = get_install_command(
-                python_exe=sys.executable,
-                torch_version=torch_ver,
-                cuda_suffix=suffix,
-                pypi_mirror_url=best_url,
-                force_reinstall=force,
-            )
-            log.info("auto-config: install cmd length=%d force=%s", len(cmd), force)
-            self.root.after(0, self._append_history, "系统",
-                           f"  镜像：{best_name}\n  命令：{cmd[:120]}...\n")
-
-            # Step 4: Ask user and install
-            self.root.after(0, self._prompt_install, cmd, force, best_name, cuda_driver)
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _prompt_install(self, cmd: str, force: bool, mirror: str, driver: str):
-        """Show confirmation dialog, then start pip install if confirmed."""
-        log.info("prompt_install: showing askyesno dialog (force=%s mirror=%s)", force, mirror)
-        msg = (
-            f"CUDA 驱动：{driver}\n"
-            f"镜像：{mirror}\n"
-            f"{'将用 CUDA 版替换 CPU 版 PyTorch。' if force else '将安装 CUDA 版 PyTorch。'}\n"
-            f"之后将自动安装 chatterbox 依赖（pip install -e .[mic]）。\n\n"
-            f"可能需要较长时间（约 2.5 GB 下载）。是否继续？"
-        )
-        ok = messagebox.askyesno("安装 CUDA 版 PyTorch？", msg)
-        if not ok:
-            log.info("prompt_install: user cancelled")
-            self._append_history("系统", "用户取消了安装。\n")
-            return
-
-        log.info("prompt_install: user confirmed — starting pip install")
-        self._append_history("系统", "正在运行：pip install ...\n")
-        self._set_ui_state(loading=True)
-
-        def _on_line(line):
-            progress = parse_pip_progress(line)
-            if progress:
-                self.root.after(0, self.status_label.configure, {"text": progress})
-
-        def _on_done(code, elapsed):
-            self.root.after(0, self._on_configure_done, code, elapsed)
-
-        run_pip_install(cmd, on_output=_on_line, on_complete=_on_done)
-
-    def _on_configure_done(self, code: int, elapsed: float):
-        """Called when the CUDA PyTorch install completes."""
-        log.info("torch install done: exit_code=%d elapsed=%.1fs", code, elapsed)
-        self._set_ui_state(ready=False, status_text="检查中...")
-        if code == 0:
-            self._append_history("系统", f"PyTorch 安装完成（{elapsed:.0f} 秒）。\n")
-            self._install_chatterbox()
-        else:
-            log.error("torch install failed: exit_code=%d", code)
-            self._append_history("系统", "PyTorch 安装失败。\n")
-            self.status_label.configure(text="就绪")
-
-    def _install_chatterbox(self):
-        """Install the chatterbox package and its remaining dependencies."""
-        log.info("chatterbox install: starting pip install -e .[mic]")
-        self._append_history("系统", "步骤 5/5：正在安装 chatterbox 依赖...\n")
-        self.status_label.configure(text="正在安装 chatterbox 依赖...")
-
-        project_dir = Path(__file__).parent
-        mirror = getattr(self, "_best_mirror_url", None)
-        cuda_suffix = getattr(self, "_cuda_suffix", None)
-        cmd = get_chatterbox_install_command(
-            sys.executable, str(project_dir), mirror, cuda_suffix
-        )
-        log.info("chatterbox install: cmd length=%d", len(cmd))
-
-        def _on_line(line):
-            progress = parse_pip_progress(line)
-            if progress:
-                self.root.after(0, self.status_label.configure, {"text": progress})
-
-        def _on_done(code, elapsed):
-            self.root.after(0, self._on_chatterbox_done, code, elapsed)
-
-        run_pip_install(cmd, on_output=_on_line, on_complete=_on_done)
-
-    def _on_chatterbox_done(self, code: int, elapsed: float):
-        """Called when the chatterbox install completes."""
-        log.info("chatterbox install done: exit_code=%d elapsed=%.1fs", code, elapsed)
-        if code == 0:
-            self._append_history("系统", f"chatterbox 依赖安装完成（{elapsed:.0f} 秒）。\n")
-            # Re-check CUDA in a fresh subprocess instead of reloading torch
-            # in-process. Reloading an already-imported torch on Windows hits
-            # WinError 127 because pip has replaced the loaded DLL on disk.
-            threading.Thread(target=self._recheck_cuda_worker, daemon=True).start()
-        else:
-            log.error("chatterbox install failed: exit_code=%d", code)
-            self._append_history("系统", "chatterbox 依赖安装失败，请手动运行：pip install -e .[mic]\n")
-            self.status_label.configure(text="就绪")
-
-    def _recheck_cuda_worker(self):
-        """Detect CUDA availability in a subprocess after torch (re)install."""
-        script = (
-            "import torch;"
-            "print('CUDA_OK' if torch.cuda.is_available() else 'CUDA_NO')"
-        )
-        try:
-            proc = subprocess.run(
-                [sys.executable, "-c", script],
-                capture_output=True, text=True, timeout=120,
-            )
-            output = f"{proc.stdout or ''}\n{proc.stderr or ''}"
-            cuda_ok = proc.returncode == 0 and "CUDA_OK" in output
-            log.info("re-check CUDA subprocess: returncode=%d cuda_ok=%s",
-                     proc.returncode, cuda_ok)
-        except Exception as e:
-            log.warning("re-check torch via subprocess failed: %s", e)
-            cuda_ok = False
-        self.root.after(0, self._on_recheck_cuda_done, cuda_ok)
-
-    def _on_recheck_cuda_done(self, cuda_ok: bool):
-        if cuda_ok:
-            log.info("CUDA now available after install — switching to GPU")
-            self.current_device.set("cuda")
-            self._append_history("系统", "CUDA 现在可用了！正在切换到 GPU。\n")
-            self._load_model()
-        else:
-            log.warning("CUDA still unavailable after install")
-            self._append_history("系统", "仍无 CUDA 可用，可能需要重启。\n")
-            self.status_label.configure(text="就绪")
-
     def _on_device_switch(self, event):
         """Handle device dropdown selection."""
         new_device = self.current_device.get()
@@ -524,7 +329,7 @@ class TTSApp:
             if not is_torch_cuda_available():
                 log.warning("device switch: GPU requested but CUDA unavailable")
                 messagebox.showinfo("GPU 不可用",
-                                   "CUDA 不可用，请先运行「自动配置」。")
+                                   "CUDA 不可用，请先运行 setup.bat 完成安装。")
                 self.current_device.set("cpu")
                 return
 

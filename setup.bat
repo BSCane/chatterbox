@@ -1,18 +1,24 @@
 @echo off
 REM ---------------------------------------------------------------------------
-REM One-click setup for the Chatterbox Chinese GUI.
+REM One-click device-optimized setup for the Chatterbox Chinese GUI.
 REM
 REM Creates a self-contained virtual environment (.venv) inside the project and
-REM installs the core Python dependencies into it. The whole app then runs
-REM without conda; all downloaded models/caches are kept inside the project.
+REM runs the full install flow (hardware detection, mirror testing, PyTorch
+REM CUDA/CPU install, chatterbox + mic deps, model pre-download) so the GUI
+REM starts fully configured for the current device.
 REM
-REM Usage:  setup.bat
+REM Usage:  setup.bat [/debug]
+REM   /debug   Enable KEY2VOICE_DEBUG=1 for verbose setup logging.
 REM ---------------------------------------------------------------------------
 
 setlocal EnableExtensions
 
 set "PROJECT_DIR=%~dp0"
 set "VENV_DIR=%PROJECT_DIR%.venv"
+
+if /i "%~1"=="/debug" (
+    set "KEY2VOICE_DEBUG=1"
+)
 
 where python >nul 2>nul
 if errorlevel 1 (
@@ -38,11 +44,16 @@ if not exist "%VENV_DIR%\Scripts\python.exe" (
 
 echo [INFO] Upgrading pip ...
 "%VENV_DIR%\Scripts\python.exe" -m pip install --upgrade pip
-
-echo [INFO] Installing core + mic dependencies (pip install -e .[mic]) ...
-"%VENV_DIR%\Scripts\python.exe" -m pip install -e "%PROJECT_DIR%[mic]"
 if errorlevel 1 (
-    echo [ERROR] Dependency installation failed.
+    echo [ERROR] pip upgrade failed.
+    exit /b 1
+)
+
+echo [INFO] Running device-optimized setup ...
+cd /d "%PROJECT_DIR%"
+"%VENV_DIR%\Scripts\python.exe" setup_env.py
+if errorlevel 1 (
+    echo [ERROR] Setup failed. Review the messages above.
     exit /b 1
 )
 

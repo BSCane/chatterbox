@@ -299,11 +299,9 @@ def test_gui_instantiation():
 
         # Check toolbar widgets
         assert hasattr(app, "btn_detect")
-        assert hasattr(app, "btn_configure")
         assert hasattr(app, "device_combo")
         assert hasattr(app, "dep_label")
         print(f"    Toolbar: detect={app.btn_detect is not None}, "
-              f"config={app.btn_configure is not None}, "
               f"device={app.device_combo is not None}, "
               f"deps={app.dep_label is not None}")
     finally:

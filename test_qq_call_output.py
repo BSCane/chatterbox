@@ -404,6 +404,7 @@ class TestMicOutputGui(unittest.TestCase):
         cls._patches = [
             mock.patch.object(gui_app.TTSApp, "_check_deps_and_load", lambda self: None),
             mock.patch.dict(sys.modules, {"torchaudio": mock.MagicMock()}),
+            mock.patch.object(gui_app, "_missing_mic_dependencies", return_value=[]),
         ]
         for patch in cls._patches:
             patch.start()
@@ -458,6 +459,16 @@ class TestMicOutputGui(unittest.TestCase):
         fake_player.stop.assert_called_once()
         fake_router.restore.assert_called_once()
         fake_router.disconnect.assert_called_once()
+
+    def test_enable_mic_missing_deps(self):
+        with mock.patch.object(
+            gui_app, "_missing_mic_dependencies",
+            return_value=["sounddevice", "voicemeeterlib"],
+        ):
+            with mock.patch.object(gui_app.messagebox, "showwarning") as warn:
+                self.app._on_toggle_mic()
+        self.assertFalse(self.app.output_to_mic.get())
+        warn.assert_called_once()
 
     def test_send_plays_to_mic(self):
         fake_player = mock.MagicMock()

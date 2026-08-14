@@ -5,6 +5,7 @@ so the GUI can start even when they are not installed. The user can then
 use Detect Config / Auto Configure from the toolbar to set them up.
 """
 
+import importlib
 import os
 import re
 import subprocess
@@ -57,6 +58,24 @@ BTN_BG_NORMAL = "#2563EB"
 BTN_BG_HOVER = "#1D4ED8"
 BTN_BG_DISABLED = "#A0AEC0"
 BTN_FG = "#FFFFFF"
+
+
+def _missing_mic_dependencies() -> list[str]:
+    """Return the names of optional mic dependencies that are not importable.
+
+    ``audio_router`` and ``mic_player`` import successfully even when their
+    heavy backends (sounddevice / voicemeeterlib / pycaw) are absent, because
+    those imports are lazy. This helper probes the backends directly so the GUI
+    can tell the user the real reason mic output is unavailable instead of
+    misreporting "VoiceMeeter not installed".
+    """
+    missing = []
+    for module in ("sounddevice", "voicemeeterlib", "pycaw"):
+        try:
+            importlib.import_module(module)
+        except Exception:
+            missing.append(module)
+    return missing
 
 
 class TTSApp:
@@ -556,6 +575,13 @@ class TTSApp:
         except ImportError as e:
             log.warning("mic output: missing dependencies — %s", e)
             self._append_history("系统", "麦克风输出不可用：缺少依赖（pycaw/voicemeeterlib/sounddevice）。\n")
+            messagebox.showwarning("麦克风输出", "缺少依赖。请运行：pip install -e .[mic]")
+            return
+
+        missing = _missing_mic_dependencies()
+        if missing:
+            log.warning("mic output: missing optional dependencies — %s", ", ".join(missing))
+            self._append_history("系统", "麦克风输出不可用：缺少依赖（" + ", ".join(missing) + "）。\n")
             messagebox.showwarning("麦克风输出", "缺少依赖。请运行：pip install -e .[mic]")
             return
 

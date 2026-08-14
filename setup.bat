@@ -39,8 +39,8 @@ if not exist "%VENV_DIR%\Scripts\python.exe" (
 echo [INFO] Upgrading pip ...
 "%VENV_DIR%\Scripts\python.exe" -m pip install --upgrade pip
 
-echo [INFO] Installing core dependencies (pip install -e .) ...
-"%VENV_DIR%\Scripts\python.exe" -m pip install -e "%PROJECT_DIR%"
+echo [INFO] Installing core + mic dependencies (pip install -e .[mic]) ...
+"%VENV_DIR%\Scripts\python.exe" -m pip install -e "%PROJECT_DIR%[mic]"
 if errorlevel 1 (
     echo [ERROR] Dependency installation failed.
     exit /b 1

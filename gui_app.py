@@ -329,6 +329,7 @@ class TTSApp:
 
             torch_ver = get_required_torch_version()
             suffix = resolve_pytorch_cuda_suffix(cuda_driver, torch_ver)
+            self._cuda_suffix = suffix
             log.info("auto-config: driver=%s torch=%s suffix=cu%s", cuda_driver, torch_ver, suffix)
             self.root.after(0, self._append_history, "系统",
                            f"  GPU：{info.get('gpu_name')}，驱动：{cuda_driver}\n"
@@ -345,7 +346,7 @@ class TTSApp:
 
             try:
                 best_name, best_url, pt_url = find_best_mirrors(
-                    cuda_driver.split(".")[0] + "." + cuda_driver.split(".")[1],
+                    suffix,
                     callback=_log
                 )
                 log.info("auto-config: best mirror=%s, pt_url=%s", best_name, pt_url)
@@ -425,8 +426,9 @@ class TTSApp:
 
         project_dir = Path(__file__).parent
         mirror = getattr(self, "_best_mirror_url", None)
+        cuda_suffix = getattr(self, "_cuda_suffix", None)
         cmd = get_chatterbox_install_command(
-            sys.executable, str(project_dir), mirror
+            sys.executable, str(project_dir), mirror, cuda_suffix
         )
         log.info("chatterbox install: cmd length=%d", len(cmd))
 

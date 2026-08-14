@@ -232,12 +232,17 @@ def get_chatterbox_install_command(
     python_exe: str,
     project_dir: str,
     pypi_mirror_url: str | None = None,
+    cuda_suffix: str | None = None,
 ) -> str:
     """Generate a ``pip install -e .`` command for the chatterbox package.
 
     The CUDA torch/torchaudio wheels are installed first by the auto-config
     flow, so this command only needs the fastest PyPI mirror to pull the
     remaining pure-Python dependencies (transformers, librosa, etc.).
+
+    ``cuda_suffix`` (e.g. "126") adds the pytorch.org CUDA index as an
+    extra index so that, if torch ever needs reinstalling here, pip still
+    prefers the matching CUDA wheel instead of the CPU wheel from PyPI.
     """
     parts = [
         f'"{python_exe}"',
@@ -246,6 +251,10 @@ def get_chatterbox_install_command(
     ]
     if pypi_mirror_url:
         parts.extend(["--index-url", pypi_mirror_url])
+    if cuda_suffix:
+        pytorch_index_url = PYTORCH_INDEX_URL.format(ver=cuda_suffix)
+        parts.extend(["--extra-index-url", pytorch_index_url])
+        parts.extend(["--trusted-host", "download.pytorch.org"])
     return " ".join(parts)
 
 
@@ -255,7 +264,7 @@ def run_pip_install(
     command: str,
     on_output=None,
     on_complete=None,
-) -> subprocess.Popen:
+) -> threading.Thread:
     """Execute pip install in a background thread with real-time output.
 
     Args:
@@ -264,7 +273,7 @@ def run_pip_install(
         on_complete: callable(int, float) — called with (exit_code, elapsed_sec)
 
     Returns:
-        The subprocess.Popen instance (so caller can poll/terminate)
+        The background reader thread (so caller can check is_alive())
 
     Note: This function starts a daemon thread and returns immediately.
     """
@@ -309,7 +318,20 @@ if __name__ == "__main__":
     def _log(msg):
         print(f"  {msg}")
 
-    name, url, pt_url = find_best_mirrors("12.8", callback=_log)
+    from app_utils import get_required_torch_version
+    from hw_detect import detect_hardware, resolve_pytorch_cuda_suffix
+
+    info = detect_hardware()
+    cuda_driver = info.get("cuda_driver_ver", "N/A")
+    torch_ver = get_required_torch_version()
+    if cuda_driver not in ("N/A", "Unknown"):
+        suffix = resolve_pytorch_cuda_suffix(cuda_driver, torch_ver)
+        print(f"Detected CUDA driver {cuda_driver} -> suffix {suffix}\n")
+    else:
+        suffix = "126"
+        print(f"No GPU detected, using default suffix {suffix}\n")
+
+    name, url, pt_url = find_best_mirrors(suffix, callback=_log)
     print(f"\nBest PyPI mirror: {name} → {url}")
     print(f"PyTorch CUDA index: {pt_url}")
 

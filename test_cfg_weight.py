@@ -61,8 +61,8 @@ class TestCfgWeight(unittest.TestCase):
 
     def setUp(self):
         # Reset state so test order does not leak mutations between cases.
-        self.app.cfg_weight.set(0.5)
-        self.app.cfg_weight_entry_var.set("0.50")
+        self.app.cfg_weight.set(0.0)
+        self.app.cfg_weight_entry_var.set("0.00")
         self.app.keep_audio.set(True)
         self.app.is_synthesizing = False
 
@@ -90,8 +90,10 @@ class TestCfgWeight(unittest.TestCase):
         self.assertTrue(hasattr(self.app, "cfg_weight_entry"))
         self.assertTrue(hasattr(self.app, "cfg_weight_entry_var"))
         self.assertTrue(hasattr(self.app, "keep_audio_check"))
-        self.assertAlmostEqual(self.app.cfg_weight.get(), 0.5)
-        self.assertEqual(self.app.cfg_weight_entry_var.get(), "0.50")
+        self.assertTrue(hasattr(self.app, "cfg_weight_hint"))
+        self.assertEqual(self.app.cfg_weight_hint.cget("text"), "CFG越高，语音合成速度越慢")
+        self.assertAlmostEqual(self.app.cfg_weight.get(), 0.0)
+        self.assertEqual(self.app.cfg_weight_entry_var.get(), "0.00")
         self.assertTrue(self.app.keep_audio.get())
 
     def test_label_updates_on_change(self):

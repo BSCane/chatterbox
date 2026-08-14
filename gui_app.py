@@ -78,7 +78,7 @@ class TTSApp:
         self.is_loading = False
         self.is_synthesizing = False
         self.current_device = tk.StringVar(value="cpu")
-        self.cfg_weight = tk.DoubleVar(value=0.5)
+        self.cfg_weight = tk.DoubleVar(value=0.0)
         self.keep_audio = tk.BooleanVar(value=True)
         self.output_to_mic = tk.BooleanVar(value=False)
         self.mic_router = None
@@ -164,7 +164,7 @@ class TTSApp:
         )
         self.cfg_weight_scale.pack(side=tk.LEFT, padx=(6, 4))
         # Direct numeric entry, kept in sync with the slider in both directions.
-        self.cfg_weight_entry_var = tk.StringVar(value="0.50")
+        self.cfg_weight_entry_var = tk.StringVar(value="0.00")
         self.cfg_weight_entry = ttk.Spinbox(
             cfg_frame, from_=0.0, to=1.0, increment=0.05, width=6,
             textvariable=self.cfg_weight_entry_var,
@@ -173,8 +173,14 @@ class TTSApp:
         self.cfg_weight_entry.pack(side=tk.LEFT, padx=(0, 4))
         self.cfg_weight_entry.bind("<Return>", self._on_cfg_weight_entry)
         self.cfg_weight_entry.bind("<FocusOut>", self._on_cfg_weight_entry)
-        self.cfg_weight_label = ttk.Label(cfg_frame, text="0.50", width=5, anchor=tk.W)
+        self.cfg_weight_label = ttk.Label(cfg_frame, text="0.00", width=5, anchor=tk.W)
         self.cfg_weight_label.pack(side=tk.LEFT)
+        # In-GUI hint: higher CFG slows down generation.
+        self.cfg_weight_hint = ttk.Label(
+            cfg_frame, text="CFG越高，语音合成速度越慢",
+            foreground="gray", font=(FONT_FAMILY, 9),
+        )
+        self.cfg_weight_hint.pack(side=tk.LEFT, padx=(10, 0))
 
         # Whether to keep each synthesized WAV, or delete it after playback.
         self.keep_audio_check = ttk.Checkbutton(

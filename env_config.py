@@ -234,11 +234,14 @@ def get_chatterbox_install_command(
     pypi_mirror_url: str | None = None,
     cuda_suffix: str | None = None,
 ) -> str:
-    """Generate a ``pip install -e .`` command for the chatterbox package.
+    """Generate a ``pip install -e .[mic]`` command for the chatterbox package.
 
     The CUDA torch/torchaudio wheels are installed first by the auto-config
     flow, so this command only needs the fastest PyPI mirror to pull the
-    remaining pure-Python dependencies (transformers, librosa, etc.).
+    remaining pure-Python dependencies (transformers, librosa, etc.). The
+    ``[mic]`` extra installs the optional microphone-output backends
+    (voicemeeter-api / pycaw / sounddevice) so the whole app is usable after a
+    single auto-configure run.
 
     ``cuda_suffix`` (e.g. "126") adds the pytorch.org CUDA index as an
     extra index so that, if torch ever needs reinstalling here, pip still
@@ -247,7 +250,7 @@ def get_chatterbox_install_command(
     parts = [
         f'"{python_exe}"',
         "-m", "pip", "install",
-        "-e", f'"{project_dir}"',
+        "-e", f'"{project_dir}[mic]"',
     ]
     if pypi_mirror_url:
         parts.extend(["--index-url", pypi_mirror_url])

@@ -242,7 +242,7 @@ class TTSApp:
             self._load_model()
         elif torch_ok:
             self.dep_label.configure(text="依赖：缺少 chatterbox", foreground="orange")
-            self._append_history("系统", "未找到 chatterbox。请安装：pip install -e .\n")
+            self._append_history("系统", "未找到 chatterbox。请安装：pip install -e .[mic]\n")
         else:
             self.dep_label.configure(text="依赖：缺少 torch", foreground="red")
             self._append_history("系统", "未安装 PyTorch。请点击「自动配置」进行设置。\n")
@@ -402,7 +402,7 @@ class TTSApp:
             f"CUDA 驱动：{driver}\n"
             f"镜像：{mirror}\n"
             f"{'将用 CUDA 版替换 CPU 版 PyTorch。' if force else '将安装 CUDA 版 PyTorch。'}\n"
-            f"之后将自动安装 chatterbox 依赖（pip install -e .）。\n\n"
+            f"之后将自动安装 chatterbox 依赖（pip install -e .[mic]）。\n\n"
             f"可能需要较长时间（约 2.5 GB 下载）。是否继续？"
         )
         ok = messagebox.askyesno("安装 CUDA 版 PyTorch？", msg)
@@ -439,7 +439,7 @@ class TTSApp:
 
     def _install_chatterbox(self):
         """Install the chatterbox package and its remaining dependencies."""
-        log.info("chatterbox install: starting pip install -e .")
+        log.info("chatterbox install: starting pip install -e .[mic]")
         self._append_history("系统", "步骤 5/5：正在安装 chatterbox 依赖...\n")
         self.status_label.configure(text="正在安装 chatterbox 依赖...")
 
@@ -472,7 +472,7 @@ class TTSApp:
             threading.Thread(target=self._recheck_cuda_worker, daemon=True).start()
         else:
             log.error("chatterbox install failed: exit_code=%d", code)
-            self._append_history("系统", "chatterbox 依赖安装失败，请手动运行：pip install -e .\n")
+            self._append_history("系统", "chatterbox 依赖安装失败，请手动运行：pip install -e .[mic]\n")
             self.status_label.configure(text="就绪")
 
     def _recheck_cuda_worker(self):

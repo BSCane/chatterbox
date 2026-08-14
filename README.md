@@ -46,7 +46,7 @@ pip install -e .[mic]
 
 > GUI 采用懒加载方式，即使尚未安装 torch / chatterbox，程序也能快速启动，并在界面中提示安装或使用「自动配置」。
 >
-> 有 NVIDIA GPU 的用户，可在启动后点击「自动配置」，程序会自动检测 GPU、测试镜像，并一次性安装 CUDA 版 PyTorch（torch / torchaudio / torchvision，版本自动匹配）以及 chatterbox 全部依赖。
+> 有 NVIDIA GPU 的用户，可在启动后点击「自动配置」，程序会自动检测 GPU、测试镜像，并一次性安装 CUDA 版 PyTorch（torch / torchaudio / torchvision，版本自动匹配）以及 chatterbox 全部依赖（含麦克风输出依赖）。
 
 ## 快速开始
 

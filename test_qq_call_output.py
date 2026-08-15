@@ -240,6 +240,21 @@ class TestPureHelpers(unittest.TestCase):
         self.assertAlmostEqual(float(samples[1]), 16000 / 32768.0, places=5)
         self.assertAlmostEqual(float(samples[2]), -16000 / 32768.0, places=5)
 
+    def test_load_wav_file_float32(self):
+        # torchaudio.save writes IEEE-float WAV (format 3), which wave cannot
+        # read but soundfile must load correctly.
+        import tempfile
+        import soundfile as sf
+        raw = np.array([0.0, 0.5, -0.5, 0.0], dtype=np.float32)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "f.wav"
+            sf.write(str(p), raw, 24000, subtype="FLOAT")
+            samples, sr = mic_player.load_wav_file(p)
+        self.assertEqual(sr, 24000)
+        self.assertEqual(samples.dtype, np.float32)
+        self.assertAlmostEqual(float(samples[1]), 0.5, places=5)
+        self.assertAlmostEqual(float(samples[2]), -0.5, places=5)
+
 
 # --------------------------------------------------------------------------- #
 # MicPlayer (mocked sounddevice)

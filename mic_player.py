@@ -62,10 +62,23 @@ def wav_to_samples(wav) -> np.ndarray:
 def load_wav_file(path) -> tuple[np.ndarray, int]:
     """Load a WAV file into a mono float32 array (values in [-1, 1]) and sr.
 
-    Uses only the standard library ``wave`` module so it works without the
-    optional audio backends. Handles the common PCM sample widths produced by
-    ``torchaudio.save`` and collapses multi-channel files to mono.
+    ``torchaudio.save`` writes float32 (IEEE float) WAV files, which the stdlib
+    ``wave`` module cannot read. Prefer ``soundfile`` (handles PCM and float
+    WAV) and fall back to ``wave`` only when soundfile is not installed.
     """
+    try:
+        import soundfile as sf
+        samples, sr = sf.read(str(path), dtype="float32")
+    except ImportError:
+        samples, sr = _load_pcm_wav(path)
+
+    if samples.ndim > 1:
+        samples = samples.mean(axis=1)
+    return np.asarray(samples, dtype=np.float32), int(sr)
+
+
+def _load_pcm_wav(path) -> tuple[np.ndarray, int]:
+    """Read a plain PCM WAV using only the stdlib ``wave`` module."""
     import wave
 
     with wave.open(str(path), "rb") as wf:
@@ -88,7 +101,6 @@ def load_wav_file(path) -> tuple[np.ndarray, int]:
 
     if n_channels > 1:
         samples = samples.reshape(-1, n_channels).mean(axis=1)
-
     return np.asarray(samples, dtype=np.float32), int(sr)
 
 

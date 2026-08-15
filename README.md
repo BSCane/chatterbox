@@ -9,6 +9,7 @@
 - 上游：[resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox)，提供 Chatterbox Multilingual V3 / Turbo / Nano 等模型。
 - 本分支：保留上游模型能力，在其上新增了 GUI、设备检测、一键环境安装、麦克风输出等面向实际使用的功能。
 - 模型的使用说明、支持的 23+ 种语言、模型动物园（Model Zoo）、引用方式等，请参考上游仓库 README。
+- 许可：上游采用 MIT License，本分支同样遵循 MIT License（详见下文「许可证」章节）。
 
 ## 主要特性
 
@@ -148,6 +149,40 @@ chatterbox/
 └── test_qq_call_output.py      # 麦克风输出 / 音频保留策略测试
 ```
 
+## 许可证
+
+本项目是 [resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox) 的衍生作品，遵循 **MIT License**：
+
+- **上游代码**（`src/chatterbox/` 等）：版权归 Resemble AI 所有（© 2025 Resemble AI），依据 MIT License 授权。
+- **本分支新增代码**（中文 GUI、麦克风输出、便携化环境安装等）：同样遵循 MIT License。
+
+完整许可条款见 [LICENSE](LICENSE)。
+
+## 致谢
+
+本项目的模型与部分实现借鉴 / 参考了以下优秀项目：
+
+- [resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox) — Chatterbox TTS 模型（上游）
+- [CosyVoice](https://github.com/FunAudioLLM/CosyVoice)
+- [Real-Time-Voice-Cloning](https://github.com/CorentinJ/Real-Time-Voice-Cloning)
+- [HiFT-GAN](https://github.com/yl4579/HiFTNet)
+- [Llama 3](https://github.com/meta-llama/llama3)
+- [S3Tokenizer](https://github.com/xingchensong/S3Tokenizer)
+
+## 水印与负责任使用
+
+本项目合成的音频由上游模型生成，包含 Resemble AI 的 Perth（Perceptual Threshold）不可察觉神经水印，可用于溯源。请勿将本工具用于任何违法、侵权或不道德的用途。
+
 ## 引用
 
-若使用了本项目的模型能力，请引用上游 Chatterbox 项目（详见上游仓库 README 的 Citation 部分）。
+若使用了本项目的模型能力，请引用上游 Chatterbox 项目：
+
+```bibtex
+@misc{chatterboxtts2025,
+  author = {{Resemble AI}},
+  title = {{Chatterbox-TTS}},
+  year = {2025},
+  howpublished = {\url{https://github.com/resemble-ai/chatterbox}},
+  note = {GitHub repository}
+}
+```

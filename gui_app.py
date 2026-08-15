@@ -196,7 +196,7 @@ class TTSApp:
         input_frame = ttk.LabelFrame(self.root, text="输入文本", padding=(10, 5))
         input_frame.pack(fill=tk.X, padx=10, pady=5, side=tk.BOTTOM)
         self.input_text = tk.Text(
-            input_frame, height=4, wrap=tk.WORD,
+            input_frame, height=2, wrap=tk.WORD,
             font=(FONT_FAMILY, 11)
         )
         self.input_text.pack(fill=tk.BOTH, expand=True)
@@ -207,12 +207,15 @@ class TTSApp:
         btn_frame = ttk.Frame(self.root, padding=(10, 0, 10, 10))
         btn_frame.pack(fill=tk.X, side=tk.BOTTOM)
 
-        # Classifier-free guidance (cfg_weight) slider for voice quality control.
+        # Classifier-free guidance (cfg_weight) controls; the hint sits on its
+        # own line so the controls never crowd the send button.
         cfg_frame = ttk.Frame(btn_frame)
-        cfg_frame.pack(side=tk.LEFT)
-        ttk.Label(cfg_frame, text="CFG 权重：").pack(side=tk.LEFT)
+        cfg_frame.pack(side=tk.TOP, fill=tk.X)
+        cfg_row = ttk.Frame(cfg_frame)
+        cfg_row.pack(side=tk.TOP, fill=tk.X)
+        ttk.Label(cfg_row, text="CFG 权重：").pack(side=tk.LEFT)
         self.cfg_weight_scale = ttk.Scale(
-            cfg_frame, from_=0.0, to=1.0, variable=self.cfg_weight,
+            cfg_row, from_=0.0, to=1.0, variable=self.cfg_weight,
             orient=tk.HORIZONTAL, length=160,
             command=self._on_cfg_weight_change,
         )
@@ -220,30 +223,31 @@ class TTSApp:
         # Direct numeric entry, kept in sync with the slider in both directions.
         self.cfg_weight_entry_var = tk.StringVar(value="0.00")
         self.cfg_weight_entry = ttk.Spinbox(
-            cfg_frame, from_=0.0, to=1.0, increment=0.05, width=6,
+            cfg_row, from_=0.0, to=1.0, increment=0.05, width=6,
             textvariable=self.cfg_weight_entry_var,
             command=self._on_cfg_weight_entry,
         )
         self.cfg_weight_entry.pack(side=tk.LEFT, padx=(0, 4))
         self.cfg_weight_entry.bind("<Return>", self._on_cfg_weight_entry)
         self.cfg_weight_entry.bind("<FocusOut>", self._on_cfg_weight_entry)
-        self.cfg_weight_label = ttk.Label(cfg_frame, text="0.00", width=5, anchor=tk.W)
+        self.cfg_weight_label = ttk.Label(cfg_row, text="0.00", width=5, anchor=tk.W)
         self.cfg_weight_label.pack(side=tk.LEFT)
         # In-GUI hint: higher CFG slows down generation.
         self.cfg_weight_hint = ttk.Label(
             cfg_frame, text="CFG越高，语音合成速度越慢",
             foreground="gray", font=(FONT_FAMILY, 9),
         )
-        self.cfg_weight_hint.pack(side=tk.LEFT, padx=(10, 0))
+        self.cfg_weight_hint.pack(side=tk.TOP, anchor=tk.W, pady=(2, 0))
 
-        # Whether to keep each synthesized WAV, or delete it after playback.
+        # Bottom row: keep-audio toggle (left) and send button (right).
+        action_row = ttk.Frame(btn_frame)
+        action_row.pack(side=tk.TOP, fill=tk.X, pady=(4, 0))
         self.keep_audio_check = ttk.Checkbutton(
-            btn_frame, text="保留音频文件", variable=self.keep_audio
+            action_row, text="保留音频文件", variable=self.keep_audio
         )
-        self.keep_audio_check.pack(side=tk.LEFT, padx=(10, 0))
-
+        self.keep_audio_check.pack(side=tk.LEFT)
         self.send_btn = ttk.Button(
-            btn_frame, text="发送", command=self._on_send, state=tk.DISABLED
+            action_row, text="发送", command=self._on_send, state=tk.DISABLED
         )
         self.send_btn.pack(side=tk.RIGHT, ipadx=20)
 

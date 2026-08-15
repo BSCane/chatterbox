@@ -192,7 +192,21 @@ class TTSApp:
         self.delete_audio_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
         self._refresh_audio_history()
 
-        # ── Input area ──
+        # ── Bottom controls, stacked bottom-up so the send button sits
+        # directly under the input box where users expect it ──
+        # 1) Send + keep-audio row (very bottom, immediately below the input).
+        action_row = ttk.Frame(self.root, padding=(10, 0, 10, 10))
+        action_row.pack(fill=tk.X, side=tk.BOTTOM)
+        self.keep_audio_check = ttk.Checkbutton(
+            action_row, text="保留音频文件", variable=self.keep_audio
+        )
+        self.keep_audio_check.pack(side=tk.LEFT)
+        self.send_btn = ttk.Button(
+            action_row, text="发送", command=self._on_send, state=tk.DISABLED
+        )
+        self.send_btn.pack(side=tk.RIGHT, ipadx=20)
+
+        # 2) Input area, directly above the send row.
         input_frame = ttk.LabelFrame(self.root, text="输入文本", padding=(10, 5))
         input_frame.pack(fill=tk.X, padx=10, pady=5, side=tk.BOTTOM)
         self.input_text = tk.Text(
@@ -203,14 +217,10 @@ class TTSApp:
         self.input_text.bind("<Return>", self._on_enter_key)
         self.input_text.bind("<Control-Return>", self._on_enter_key)
 
-        # ── Send button + CFG weight control ──
-        btn_frame = ttk.Frame(self.root, padding=(10, 0, 10, 10))
-        btn_frame.pack(fill=tk.X, side=tk.BOTTOM)
-
-        # Classifier-free guidance (cfg_weight) controls; the hint sits on its
-        # own line so the controls never crowd the send button.
-        cfg_frame = ttk.Frame(btn_frame)
-        cfg_frame.pack(side=tk.TOP, fill=tk.X)
+        # 3) CFG weight controls above the input box; the hint sits on its own
+        # line so the controls never crowd anything.
+        cfg_frame = ttk.Frame(self.root, padding=(10, 0))
+        cfg_frame.pack(fill=tk.X, side=tk.BOTTOM)
         cfg_row = ttk.Frame(cfg_frame)
         cfg_row.pack(side=tk.TOP, fill=tk.X)
         ttk.Label(cfg_row, text="CFG 权重：").pack(side=tk.LEFT)
@@ -238,18 +248,6 @@ class TTSApp:
             foreground="gray", font=(FONT_FAMILY, 9),
         )
         self.cfg_weight_hint.pack(side=tk.TOP, anchor=tk.W, pady=(2, 0))
-
-        # Bottom row: keep-audio toggle (left) and send button (right).
-        action_row = ttk.Frame(btn_frame)
-        action_row.pack(side=tk.TOP, fill=tk.X, pady=(4, 0))
-        self.keep_audio_check = ttk.Checkbutton(
-            action_row, text="保留音频文件", variable=self.keep_audio
-        )
-        self.keep_audio_check.pack(side=tk.LEFT)
-        self.send_btn = ttk.Button(
-            action_row, text="发送", command=self._on_send, state=tk.DISABLED
-        )
-        self.send_btn.pack(side=tk.RIGHT, ipadx=20)
 
         self.input_text.focus_set()
 

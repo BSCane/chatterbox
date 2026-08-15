@@ -634,6 +634,40 @@ class TestMicOutputGui(unittest.TestCase):
                 self.app._play_audio_file(p)
         enable.assert_called_once()
 
+    def test_delete_selected_audio_removes_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            target = out_dir / "待删除_0101_000000.wav"
+            target.write_bytes(b"x")
+            with mock.patch.object(gui_app, "OUTPUT_DIR", out_dir):
+                self.app._refresh_audio_history()
+                with mock.patch.object(self.app.audio_list, "curselection", return_value=(0,)):
+                    with mock.patch("gui_app.messagebox.askyesno", return_value=True):
+                        self.app._delete_selected_audio()
+            self.assertFalse(target.exists())
+        self.assertEqual(list(self.app.audio_list.get(0, tk.END)), [])
+        self.assertIn("已删除", self.app.history_text.get("1.0", tk.END))
+
+    def test_delete_selected_audio_cancel_keeps_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            target = out_dir / "保留_0101_000000.wav"
+            target.write_bytes(b"x")
+            with mock.patch.object(gui_app, "OUTPUT_DIR", out_dir):
+                self.app._refresh_audio_history()
+                with mock.patch.object(self.app.audio_list, "curselection", return_value=(0,)):
+                    with mock.patch("gui_app.messagebox.askyesno", return_value=False):
+                        self.app._delete_selected_audio()
+            self.assertTrue(target.exists())
+        self.assertEqual(list(self.app.audio_list.get(0, tk.END)), ["保留_0101_000000"])
+
+    def test_delete_selected_audio_no_selection(self):
+        with mock.patch("gui_app.messagebox.askyesno") as ask:
+            self.app._delete_selected_audio()
+        ask.assert_not_called()
+
     def _run_send_with_fake_save(self, tmp_dir, keep_audio, output_to_mic, mic_player):
         captured = {}
 

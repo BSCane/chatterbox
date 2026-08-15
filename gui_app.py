@@ -180,10 +180,16 @@ class TTSApp:
         self.audio_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         audio_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.audio_list.bind("<Double-Button-1>", self._on_audio_select)
+        btn_row = ttk.Frame(audio_frame)
+        btn_row.pack(fill=tk.X, pady=(6, 0))
         self.play_audio_btn = ttk.Button(
-            audio_frame, text="播放选中", command=self._play_selected_audio
+            btn_row, text="播放选中", command=self._play_selected_audio
         )
-        self.play_audio_btn.pack(fill=tk.X, pady=(6, 0))
+        self.play_audio_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
+        self.delete_audio_btn = ttk.Button(
+            btn_row, text="删除选中", command=self._delete_selected_audio
+        )
+        self.delete_audio_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
         self._refresh_audio_history()
 
         # ── Input area ──
@@ -552,6 +558,31 @@ class TTSApp:
         except Exception as e:
             log.exception("audio history playback failed")
             messagebox.showerror("播放", f"播放失败：{e}")
+
+    def _delete_selected_audio(self):
+        """Delete the selected saved audio file after confirmation."""
+        selection = self.audio_list.curselection()
+        if not selection:
+            return
+        idx = selection[0]
+        if not (0 <= idx < len(self._audio_files)):
+            return
+
+        path = self._audio_files[idx]
+        log.debug("audio history: delete requested for %s", path.name)
+        if not messagebox.askyesno("删除音频", f"确定要删除「{path.stem}」吗？"):
+            return
+
+        try:
+            path.unlink(missing_ok=True)
+            log.info("audio history: deleted %s", path.name)
+        except OSError as e:
+            log.exception("audio history delete failed")
+            messagebox.showerror("删除", f"删除失败：{e}")
+            return
+
+        self._append_history("系统", f"已删除：{path.name}\n")
+        self._refresh_audio_history()
 
     # ---- TTS Synthesis ----
 
